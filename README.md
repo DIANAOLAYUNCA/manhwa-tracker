@@ -1,6 +1,6 @@
-# Mis Manhwas 🌸
+# Mis Historias
 
-App de celular para calificar, ordenar y dar seguimiento a los manhwas (y también mangas, webtoons y libros) que leemos mi hermana y yo. Estilo tierno y rosado, con tarjetas de vidrio, modo claro y modo oscuro, y dos perritos como mascotas (una bulldog francesa crema y un pug negro), con colores crema, rojo y negro.
+App de celular para calificar, ordenar y dar seguimiento a lo que leemos y vemos mi hermana y yo: manhwas (y mangas, webtoons), libros, series y películas, cada uno en su sección. Usa la letra del iPhone (la del sistema), tarjetas de vidrio, modo claro y oscuro, y dos perritos como mascotas.
 
 App publicada: https://dianaolayunca.github.io/manhwa-tracker/
 

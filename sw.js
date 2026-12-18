@@ -1,4 +1,4 @@
-const CACHE = 'mis-manhwas-v12';
+const CACHE = 'mis-historias-v13';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'db.js', 'mascot.js', 'mascot.png', 'icons.js', 'sync.js', 'config.js', 'vendor/supabase.js', 'vendor/sortable.min.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -23,7 +23,7 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Mis Manhwas', {
+  e.waitUntil(self.registration.showNotification(d.title || 'Mis Historias', {
     body: d.body || '', tag: d.tag, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url: d.url || './' },
   }));
 });

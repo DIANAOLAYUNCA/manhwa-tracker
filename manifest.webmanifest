@@ -1,7 +1,7 @@
 {
-  "name": "Mis Manhwas",
-  "short_name": "Manhwas",
-  "description": "Califica, ordena y da seguimiento a tus manhwas y libros.",
+  "name": "Mis Historias",
+  "short_name": "Mis Historias",
+  "description": "Califica, ordena y da seguimiento a tus manhwas, libros, series y películas.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
