@@ -38,7 +38,7 @@ const DAY_NAMES = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viern
 const $ = sel => document.querySelector(sel);
 const app = $('#app');
 let titles = [];
-const ui = { q: '', status: 'todos', type: 'todos', reader: 'todos', genre: '', emi: 'todos', sort: localStorage.getItem('sort') || 'recent' };
+const ui = { q: '', status: 'todos', type: 'todos', reader: 'todos', genre: '', emi: 'todos', lista: '', sort: localStorage.getItem('sort') || 'recent' };
 
 // ---------- utilidades ----------
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -68,6 +68,11 @@ function toast(msg) {
 }
 // Quién está usando la app: el nombre de la cuenta, o el primer lector de Ajustes.
 const me = () => (Sync.user ? Sync.name : (readers()[0] || 'Yo'));
+// Fijados y orden propio: son de cada una, y no cuentan como "leído" (no tocan el progreso).
+const pref = (t, who = me()) => t.prefs?.[who] || {};
+function setPref(t, patch, who = me()) { t.prefs = { ...(t.prefs || {}), [who]: { ...pref(t, who), ...patch } }; }
+const allLists = () => [...new Set(titles.flatMap(t => t.listas || []))].sort((a, b) => a.localeCompare(b, 'es'));
+
 // ---------- fechas de actualización ----------
 const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const hasSchedule = t => (t.dias || []).length > 0 || !!t.proxima;
@@ -257,6 +262,7 @@ function render() {
   window.scrollTo(0, 0);
   if (parts[0] === 'cuenta') return renderAccount();
   if (parts[0] === 'estadisticas') return renderStats();
+  if (parts[0] === 'resumen') return renderWrap();
   if (parts[0] === 'nuevo') return renderForm(null);
   if (parts[0] === 'editar') return renderForm(titles.find(t => t.id === parts[1]));
   if (parts[0] === 't') {
@@ -267,23 +273,29 @@ function render() {
 }
 
 // ---------- biblioteca ----------
-const SORTS = [['recent', 'Recientes'], ['rating', 'Mejor calificados'], ['name', 'Nombre (A-Z)'], ['progress', 'Más avanzados'], ['added', 'Agregados al último']];
+const SORTS = [['mine', 'Mi orden'], ['recent', 'Recientes'], ['rating', 'Mejor calificados'], ['name', 'Nombre (A-Z)'], ['progress', 'Más avanzados'], ['added', 'Agregados al último']];
 const daysSince = iso => iso ? Math.floor((Date.now() - new Date(iso)) / 86400000) : 0;
 
 function remindersHtml() {
   const reading = titles.filter(t => prog(t).status === 'leyendo' && !atEnd(t)).sort((a, b) => pAt(b).localeCompare(pAt(a)));
   const waiting = titles.filter(t => ['leyendo', 'pausado'].includes(prog(t).status) && daysSince(pAt(t)) >= 7)
     .sort((a, b) => pAt(a).localeCompare(pAt(b))).slice(0, 3);
+  const recos = titles.flatMap(t => (t.recos || []).filter(r => r.to === me() && !r.done).map(r => ({ t, r })));
   const now = new Date();
   const fresh = titles.filter(t => updatesOn(t, now) && ['leyendo', 'pausado', 'terminado'].includes(prog(t).status));
-  if (!reading.length && !waiting.length && !fresh.length) return '';
+  if (!reading.length && !waiting.length && !fresh.length && !recos.length) return '';
   return `<section class="reminders">
-    ${fresh.length ? `<div class="section-title"><h3>${icon('calendar-days')} Hoy se actualizan</h3></div>
+    ${recos.length ? `<div class="section-title"><h3>${icon('gift')} Te recomendaron</h3></div>
+      <div class="list">${recos.map(({ t, r }) => `<div class="item reco" data-id="${t.id}">
+        <div class="ch">${icon('gift')}</div>
+        <div class="body"><b>${esc(t.name)}</b><div class="note">${esc(r.from)} te lo recomienda${r.note ? `: “${esc(r.note)}”` : ''}</div></div>
+        <button class="x-btn" data-reco="${t.id}:${r.id}" aria-label="Quitar">${icon('x')}</button></div>`).join('')}</div>` : ''}
+    ${fresh.length ? `<div class="section-title ${recos.length ? 'mt' : ''}"><h3>${icon('calendar-days')} Hoy se actualizan</h3></div>
       <div class="list fresh">${fresh.map(t => `<div class="item" data-id="${t.id}">
         <div class="ch">${icon('bell-ring')}</div>
         <div class="body"><b>${esc(t.name)}</b><div class="note">Capítulo nuevo hoy · vas en ${unit(t).short.toLowerCase()} ${prog(t).current || 0}</div></div>
         <span class="go">${icon('chevron-right')}</span></div>`).join('')}</div>` : ''}
-    ${reading.length ? `<div class="section-title ${fresh.length ? 'mt' : ''}"><h3>${icon('book-open')} Sigue leyendo</h3></div>
+    ${reading.length ? `<div class="section-title ${fresh.length || recos.length ? 'mt' : ''}"><h3>${icon('book-open')} Sigue leyendo</h3></div>
       <div class="continue-row">${reading.slice(0, 8).map(t => `<article class="cont" data-id="${t.id}">
         ${t.coverId ? `<img class="cont-cover" data-img="${t.coverId}" data-ph="cont-cover cover-ph" data-icon="${typeOf(t.type).icon}" alt="">` : `<div class="cont-cover cover-ph">${icon(typeOf(t.type).icon)}</div>`}
         <div class="cont-body"><div class="cont-title">${esc(t.name)}</div>
@@ -303,10 +315,11 @@ function activeFilters() {
   if (ui.type !== 'todos') f.push(['type', typeOf(ui.type).label]);
   if (ui.reader !== 'todos') f.push(['reader', ui.reader]);
   if (ui.genre) f.push(['genre', ui.genre]);
+  if (ui.lista) f.push(['lista', ui.lista]);
   if (ui.emi !== 'todos') f.push(['emi', ui.emi === 'emision' ? 'En emisión' : 'Completos']);
   return f;
 }
-const FILTER_RESET = { status: 'todos', type: 'todos', reader: 'todos', genre: '', emi: 'todos' };
+const FILTER_RESET = { status: 'todos', type: 'todos', reader: 'todos', genre: '', emi: 'todos', lista: '' };
 
 function renderLibrary() {
   setHeader('', false);
@@ -318,11 +331,17 @@ function renderLibrary() {
       <div class="search-wrap"><input class="search" id="q" type="search" placeholder="Buscar título, autor o género" value="${esc(ui.q)}"></div>
       <button class="filter-btn" id="filterBtn" aria-label="Filtrar y ordenar">${icon('sliders-horizontal')}<span class="fcount" id="fcount" hidden></span></button>
     </div>
+    ${allLists().length ? `<div class="list-row" id="listRow">${allLists().map(l => `<button class="chip ${ui.lista === l ? 'on' : ''}" data-l="${esc(l)}">${icon('list')} ${esc(l)}</button>`).join('')}</div>` : ''}
     <div class="chips" id="activeChips"></div>
     <div class="toolbar"><span id="count"></span><span class="muted" id="sortLabel"></span></div>
     <div id="results"></div>`;
   $('#q').oninput = e => { ui.q = e.target.value; drawResults(); };
   $('#filterBtn').onclick = openFilters;
+  app.querySelector('#listRow')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-l]'); if (!b) return;
+    ui.lista = ui.lista === b.dataset.l ? '' : b.dataset.l;
+    app.querySelectorAll('#listRow .chip').forEach(x => x.classList.toggle('on', x.dataset.l === ui.lista)); drawResults();
+  });
   $('#activeChips').onclick = e => {
     const b = e.target.closest('[data-f]'); if (!b) return;
     ui[b.dataset.f] = FILTER_RESET[b.dataset.f]; drawResults();
@@ -334,6 +353,12 @@ function renderLibrary() {
     rem.onclick = async e => {
       const plus = e.target.closest('[data-plus]');
       if (plus) { e.stopPropagation(); return plusOne(plus.dataset.plus); }
+      const x = e.target.closest('[data-reco]');
+      if (x) { // ya la vi: se quita del inicio
+        const [tid, rid] = x.dataset.reco.split(':'); const t = titles.find(y => y.id === tid);
+        t.recos = t.recos.map(r => r.id === rid ? { ...r, done: true } : r); await save(t);
+        const y = window.scrollY; renderLibrary(); window.scrollTo(0, y); return;
+      }
       const it = e.target.closest('[data-id]'); if (it) go('#/t/' + it.dataset.id);
     };
   }
@@ -353,12 +378,13 @@ async function plusOne(id) {
 function openFilters() {
   const rs = readers();
   const genres = [...new Set([...GENRES, ...titles.flatMap(t => t.genres || [])])].filter(g => titles.some(t => (t.genres || []).includes(g)));
-  const draft = { status: ui.status, type: ui.type, reader: ui.reader, genre: ui.genre, emi: ui.emi, sort: ui.sort };
+  const draft = { status: ui.status, type: ui.type, reader: ui.reader, genre: ui.genre, emi: ui.emi, lista: ui.lista, sort: ui.sort };
   const group = (key, opts) => `<div class="seg" data-key="${key}">${opts.map(([v, l, ic]) => `<button type="button" data-v="${esc(v)}" class="${draft[key] === v ? 'on' : ''}">${ic ? icon(ic) + ' ' : ''}${esc(l)}</button>`).join('')}</div>`;
   const s = openSheet(`
     <h3>Filtrar y ordenar</h3>
     <div class="field"><label>Ordenar por</label>${group('sort', SORTS)}</div>
     <div class="field"><label>Estado</label>${group('status', [['todos', 'Todos'], ...STATUSES.map(x => [x.id, x.label, x.icon])])}</div>
+    ${allLists().length ? `<div class="field"><label>Lista</label>${group('lista', [['', 'Todas'], ...allLists().map(l => [l, l, 'list'])])}</div>` : ''}
     <div class="field"><label>Publicación</label>${group('emi', [['todos', 'Todos'], ['emision', 'En emisión', 'radio'], ['completo', 'Completos', 'flag']])}</div>
     <div class="field"><label>Tipo</label>${group('type', [['todos', 'Todos'], ...TYPES.map(x => [x.id, x.label, x.icon])])}</div>
     ${rs.length ? `<div class="field"><label>Quién lo lee</label>${group('reader', [['todos', 'Todas', 'users'], ...rs.map(r => [r, r])])}</div>` : ''}
@@ -383,6 +409,7 @@ function matches(t, f) {
     (!f.emi || f.emi === 'todos' || (f.emi === 'emision') === !!t.emision) &&
     (f.reader === 'todos' || t.reader === f.reader || t.reader === 'Ambas') &&
     (!f.genre || (t.genres || []).includes(f.genre)) &&
+    (!f.lista || (t.listas || []).includes(f.lista)) &&
     (!q || [t.name, t.author, ...(t.genres || [])].join(' ').toLowerCase().includes(q));
 }
 
@@ -394,8 +421,10 @@ function drawResults() {
     name: (a, b) => a.name.localeCompare(b.name, 'es'),
     rating: (a, b) => (prog(b).rating || avgChapters(b)) - (prog(a).rating || avgChapters(a)),
     progress: (a, b) => (prog(b).current || 0) - (prog(a).current || 0),
+    mine: (a, b) => (pref(a).orden ?? 1e9) - (pref(b).orden ?? 1e9) || (b.createdAt || '').localeCompare(a.createdAt || ''),
   };
-  list.sort(by[ui.sort] || by.recent);
+  const sorter = by[ui.sort] || by.recent;
+  list.sort((a, b) => (pref(b).pin ? 1 : 0) - (pref(a).pin ? 1 : 0) || sorter(a, b)); // fijados siempre primero
   $('#count').textContent = `${list.length} ${list.length === 1 ? 'título' : 'títulos'}`;
   $('#sortLabel').textContent = (SORTS.find(x => x[0] === ui.sort) || SORTS[0])[1];
   const af = activeFilters();
@@ -412,7 +441,7 @@ function drawResults() {
     const u = unit(t), p = prog(t), r = p.rating || avgChapters(t);
     return `<article class="card" data-id="${t.id}">
       ${coverHtml(t)}
-      <span class="badge">${icon(statusOf(p.status).icon)} ${statusOf(p.status).label}</span>
+      <span class="badge">${icon(statusOf(p.status).icon)} ${statusOf(p.status).label}</span>${pref(t).pin ? `<span class="pin-badge" title="Fijado">${icon('pin')}</span>` : ''}
       <div class="card-body">
         <div class="card-title">${esc(t.name)}</div>
         <div class="card-meta"><span>${u.short} ${p.current || 0}${t.total ? '/' + t.total : ''}${t.emision ? ` <span class="emi" title="En emisión">${icon('radio')}</span>` : ''}</span>${r ? hearts(r) : ''}</div>
@@ -426,6 +455,21 @@ function drawResults() {
     if (card) go('#/t/' + card.dataset.id);
   };
   hydrateImages(box);
+  // "Mi orden": mantener presionada una tarjeta y arrastrarla.
+  if (ui.sort === 'mine' && window.Sortable) {
+    box.insertAdjacentHTML('afterbegin', `<p class="muted drag-hint">${icon('grip-vertical')} Mantén presionada una tarjeta y arrástrala para ordenar.</p>`);
+    Sortable.create(box.querySelector('.grid'), {
+      animation: 160, delay: 220, delayOnTouchOnly: true, ghostClass: 'drag-ghost', chosenClass: 'drag-chosen',
+      onEnd: async ev => {
+        if (ev.oldIndex === ev.newIndex) return;
+        const ids = [...box.querySelectorAll('.grid > .card')].map(c => c.dataset.id);
+        for (const [i, id] of ids.entries()) {
+          const t = titles.find(x => x.id === id);
+          if (pref(t).orden !== i) { setPref(t, { orden: i }); await save(t); }
+        }
+      },
+    });
+  }
 }
 
 // ---------- formulario de título ----------
@@ -449,7 +493,8 @@ function renderForm(t) {
           </div>
           <input type="file" accept="image/*" id="coverFile">
         </div></div>
-      <div class="field"><label>Título *</label><input name="name" required value="${esc(t.name)}" placeholder="Ej. Solo Leveling"></div>
+      <div class="field"><label>Título *</label><div class="row" style="gap:8px"><input name="name" required value="${esc(t.name)}" placeholder="Ej. Solo Leveling" style="flex:3">
+        <button type="button" class="btn small" id="lookup" style="flex:none">${icon('search')} Buscar datos</button></div></div>
       <div class="field"><label>Tipo</label><div class="seg" id="typeSeg">
         ${TYPES.map(x => `<button type="button" data-v="${x.id}" class="${t.type === x.id ? 'on' : ''}">${icon(x.icon)} ${x.label}</button>`).join('')}</div></div>
       <div class="field"><label>Mi estado</label><div class="seg" id="statusSeg">
@@ -459,6 +504,8 @@ function renderForm(t) {
       <div class="field"><label>Autor/a</label><input name="author" value="${esc(t.author)}"></div>
       <div class="field"><label>Géneros</label><div class="seg genre-pick" id="genreSeg"></div>
         <div class="row mt" style="gap:8px"><input id="newGenre" placeholder="Otro género..." style="flex:3"><button type="button" class="btn small" id="addGenre" style="flex:1">${icon('plus')} Agregar</button></div></div>
+      <div class="field"><label>${icon('list')} Listas</label><div class="seg genre-pick" id="listSeg"></div>
+        <div class="row mt" style="gap:8px"><input id="newList" placeholder="Nueva lista, ej. Para vacaciones" style="flex:3"><button type="button" class="btn small" id="addList" style="flex:1">${icon('plus')} Crear</button></div></div>
       <div class="field"><label>Llevar la cuenta por</label><div class="seg" id="unitSeg">
         <button type="button" data-v="cap" class="${t.unit !== 'pag' ? 'on' : ''}">Capítulos</button>
         <button type="button" data-v="pag" class="${t.unit === 'pag' ? 'on' : ''}">Páginas</button></div></div>
@@ -532,13 +579,55 @@ function renderForm(t) {
     $('#newGenre').value = ''; drawGenres();
   };
   $('#addGenre').onclick = addGenre;
+  t.listas = [...(t.listas || [])];
+  const drawLists = () => {
+    const all = [...new Set([...allLists(), ...t.listas])];
+    $('#listSeg').innerHTML = all.length ? all.map(l => `<button type="button" data-l="${esc(l)}" class="${t.listas.includes(l) ? 'on' : ''}">${esc(l)}</button>`).join('')
+      : '<span class="muted" style="font-size:.85rem">Todavía no hay listas. Crea una abajo.</span>';
+  };
+  drawLists();
+  $('#listSeg').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const l = b.dataset.l; t.listas = t.listas.includes(l) ? t.listas.filter(x => x !== l) : [...t.listas, l]; b.classList.toggle('on');
+  };
+  const addList = () => {
+    const l = $('#newList').value.trim(); if (!l) return;
+    const match = allLists().find(x => x.toLowerCase() === l.toLowerCase()) || l;
+    if (!t.listas.includes(match)) t.listas.push(match);
+    $('#newList').value = ''; drawLists();
+  };
+  $('#addList').onclick = addList;
+  $('#newList').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addList(); } };
   $('#newGenre').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addGenre(); } };
   $('#pickCover').onclick = () => $('#coverFile').click();
-  $('#coverFile').onchange = async e => {
-    const file = e.target.files[0]; if (!file) return;
-    newCover = await resizeImage(file, 900); removeCover = false;
+  const setCover = blob => {
+    newCover = blob; removeCover = false;
     const img = document.createElement('img'); img.className = 'preview'; img.id = 'cv'; img.src = URL.createObjectURL(newCover);
     $('#cv').replaceWith(img); $('#rmCover').hidden = false;
+  };
+  $('#coverFile').onchange = async e => {
+    const file = e.target.files[0]; if (!file) return;
+    setCover(await resizeImage(file, 900));
+  };
+  // Buscar portada y datos por nombre (AniList para manhwas/mangas, Google Books para libros).
+  $('#lookup').onclick = () => {
+    const q = $('#f [name=name]').value.trim();
+    if (!q) { toast('Escribe primero el nombre'); $('#f [name=name]').focus(); return; }
+    lookupSheet(q, BOOK_TYPES.includes(t.type), async r => {
+      const f = $('#f').elements;
+      f.name.value = r.name;
+      if (r.author) f.author.value = r.author;
+      if (r.type) { t.type = r.type; $('#typeSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === t.type)); }
+      if (r.unit) { t.unit = r.unit; $('#unitSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === t.unit)); }
+      if (r.genres?.length) { t.genres = [...new Set([...t.genres, ...r.genres])]; drawGenres(); }
+      if (r.emision !== undefined && $(`#emiSeg [data-v="${r.emision ? 1 : 0}"]`)) $(`#emiSeg [data-v="${r.emision ? 1 : 0}"]`).click();
+      if (r.total && !t.emision) { f.total.value = r.total; f.total.oninput?.(); }
+      if (r.notes && !f.notes.value.trim()) f.notes.value = r.notes;
+      if (r.cover) {
+        try { const res = await fetch(r.cover); if (!res.ok) throw 0; setCover(await resizeImage(await res.blob(), 900)); }
+        catch { toast('No pude bajar la portada; puedes elegirla de la galería'); }
+      }
+    });
   };
   $('#rmCover').onclick = () => {
     newCover = null; removeCover = true;
@@ -547,7 +636,7 @@ function renderForm(t) {
   };
   if (!isNew) $('#del').onclick = async () => {
     if (!confirm(`¿Eliminar "${t.name}" con todos sus capítulos, marcadores y personajes?`)) return;
-    const imgs = [t.coverId, ...t.bookmarks.map(b => b.imageId), ...t.characters.map(c => c.imageId)];
+    const imgs = [t.coverId, ...t.bookmarks.map(b => b.imageId), ...t.characters.map(c => c.imageId), ...(t.citas || []).map(c => c.imageId)];
     for (const id of imgs) await DB.deleteImage(id);
     await DB.deleteTitle(t.id);
     Sync.markDeleted(t.id);
@@ -606,12 +695,15 @@ function renderDetail(t, tab) {
         ${hasSchedule(t) ? `<div class="upd-line">${icon('calendar-days')} ${[scheduleText(t), nextUpdate(t) ? 'próximo capítulo ' + whenText(nextUpdate(t)) : ''].filter(Boolean).join(' · ')}</div>` : ''}
         <div class="mt">${hearts(p.rating || avg)}</div>
         ${avg ? `<div class="muted" style="font-size:.8rem;margin-top:4px">Promedio de capítulos: ${avg.toFixed(1)} de 5</div>` : ''}
-        <div class="mt row" style="gap:8px">
+        <div class="mt hero-actions">
           <button class="btn small" id="edit">${icon('pencil')} Editar</button>
+          <button class="btn small icon-only ${pref(t).pin ? 'on' : ''}" id="pin" aria-label="${pref(t).pin ? 'Quitar de fijados' : 'Fijar arriba'}" title="${pref(t).pin ? 'Quitar de fijados' : 'Fijar arriba'}">${icon(pref(t).pin ? 'pin-off' : 'pin')}</button>
+          ${readers().filter(r => r !== me()).length ? `<button class="btn small" id="reco">${icon('send')} Recomendar</button>` : ''}
           ${t.link ? `<a class="btn small" style="text-decoration:none;text-align:center" href="${esc(t.link)}" target="_blank" rel="noopener">${icon('external-link')} Leer</a>` : ''}
         </div>
       </div>
     </div>
+    ${(t.recos || []).filter(r => r.to === me()).slice(-1).map(r => `<div class="reco-note glass">${icon('gift')} <span><b>${esc(r.from)}</b> te lo recomendó${r.note ? `: “${esc(r.note)}”` : ''}</span></div>`).join('')}
     <div class="progress-box">
       <div><div class="muted" style="font-size:.8rem">Me quedé en</div>
         <div class="num">${u.short} ${p.current || 0}${t.total ? `<span class="muted" style="font-size:1rem"> / ${t.total}</span>` : ''}</div>
@@ -620,12 +712,14 @@ function renderDetail(t, tab) {
     </div>
     ${others.length ? `<div class="others-prog">${others.map(o => `<div class="op glass">${icon(statusOf(o.status).icon)} <span><b>${esc(o.name)}</b> va en ${u.short.toLowerCase()} ${o.current || 0}${t.total ? '/' + t.total : ''} · ${statusOf(o.status).label}</span>${t.total ? `<div class="bar"><i style="width:${pctOf(o.current)}%"></i></div>` : ''}</div>`).join('')}</div>` : ''}
     <nav class="tabs">
-      ${[['resumen', 'Resumen'], ['caps', u.many[0].toUpperCase() + u.many.slice(1)], ['marcadores', 'Marcadores'], ['personajes', 'Personajes']]
+      ${[['resumen', 'Resumen'], ['caps', u.many[0].toUpperCase() + u.many.slice(1)], ['marcadores', 'Marcadores'], ['personajes', 'Personajes'], ['citas', 'Citas']]
         .map(([id, l]) => `<button class="tab ${tab === id || (id === 'caps' && tab === 'extras') ? 'on' : ''}" data-tab="${id}">${l}</button>`).join('')}
     </nav>
     <div id="tabBody"></div>`;
   hydrateImages(app);
   $('#edit').onclick = () => go('#/editar/' + t.id);
+  app.querySelector('#reco')?.addEventListener('click', () => recoSheet(t));
+  $('#pin').onclick = async () => { const on = !pref(t).pin; setPref(t, { pin: on }); await save(t); toast(on ? 'Fijado arriba en tu biblioteca' : 'Ya no está fijado'); renderDetail(t, tab); };
   const step = async d => {
     if (d > 0 && atEnd(t)) return;
     if (advance(t, (prog(t).current || 0) + d) === 'fin') toast('¡Terminado!');
@@ -633,12 +727,13 @@ function renderDetail(t, tab) {
   };
   $('#minus').onclick = () => step(-1);
   $('#plus').onclick = () => step(1);
+  { const tb = app.querySelector('.tabs'), on = tb.querySelector('.tab.on'); if (on) tb.scrollLeft = on.offsetLeft - (tb.clientWidth - on.offsetWidth) / 2; }
   app.querySelector('.tabs').onclick = e => {
     const b = e.target.closest('.tab'); if (!b) return;
     location.replace(`#/t/${t.id}/${b.dataset.tab}`);
   };
   const body = $('#tabBody');
-  ({ resumen: tabSummary, caps: tabChapters, extras: (t, b) => tabChapters(t, b, true), marcadores: tabBookmarks, personajes: tabCharacters }[tab] || tabSummary)(t, body);
+  ({ resumen: tabSummary, caps: tabChapters, extras: (t, b) => tabChapters(t, b, true), marcadores: tabBookmarks, personajes: tabCharacters, citas: tabQuotes }[tab] || tabSummary)(t, body);
   hydrateImages(body);
 }
 
@@ -875,8 +970,59 @@ function refreshBehindSheet() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   const t = titles.find(x => x.id === parts[1]); if (!t) return;
   const tab = parts[2] || 'resumen';
-  ({ resumen: tabSummary, caps: tabChapters, extras: (t, b) => tabChapters(t, b, true), marcadores: tabBookmarks, personajes: tabCharacters }[tab] || tabSummary)(t, body);
+  ({ resumen: tabSummary, caps: tabChapters, extras: (t, b) => tabChapters(t, b, true), marcadores: tabBookmarks, personajes: tabCharacters, citas: tabQuotes }[tab] || tabSummary)(t, body);
   hydrateImages(body);
+}
+
+// ---------- citas y escenas favoritas ----------
+function quoteItem(t, q) {
+  return `<div class="item quote" data-q="${q.id}">
+    ${q.imageId ? `<img class="thumb" data-img="${q.imageId}" data-ph="thumb" data-icon="quote" alt="">` : `<div class="ch">${icon('quote')}</div>`}
+    <div class="body">${q.text ? `<div class="q-text">“${esc(q.text)}”</div>` : ''}
+      <div class="note">${[q.quien ? esc(q.quien) : '', q.chapter !== '' && q.chapter != null ? `${unit(t).short} ${esc(q.chapter)}` : '', q.by ? 'guardada por ' + esc(q.by) : ''].filter(Boolean).join(' · ')}</div></div></div>`;
+}
+function tabQuotes(t, body) {
+  const qs = [...(t.citas || [])].sort((a, b) => (b.d || '').localeCompare(a.d || ''));
+  body.innerHTML = `
+    <div class="section-title"><h3>Citas y escenas</h3><button class="btn small primary" id="addQ">${icon('plus')} Guardar</button></div>
+    ${qs.length ? `<div class="list">${qs.map(q => quoteItem(t, q)).join('')}</div>`
+      : `<div class="empty">${mascot('lee', 100)}<p>Guarda las frases que te marcaron o una captura de tu escena favorita.</p></div>`}`;
+  $('#addQ').onclick = () => quoteSheet(t, null);
+  body.querySelectorAll('[data-q]').forEach(el => el.onclick = () => quoteSheet(t, t.citas.find(c => c.id === el.dataset.q)));
+}
+function quoteSheet(t, q) {
+  const isNew = !q, u = unit(t);
+  q = q ? { ...q } : { id: uid(), text: '', quien: '', chapter: prog(t).current || '', imageId: null, by: me(), d: today() };
+  const mine = !q.by || q.by === me();
+  const s = openSheet(`
+    <h3>${isNew ? 'Nueva cita o escena' : mine ? 'Editar cita' : 'Cita de ' + esc(q.by)}</h3>
+    <form id="qf">
+      <div class="field"><label>Frase</label><textarea name="text" placeholder="Escribe la frase tal cual..." ${mine ? '' : 'readonly'}>${esc(q.text)}</textarea></div>
+      <div class="row">
+        <div class="field"><label>¿Quién lo dice?</label><input name="quien" value="${esc(q.quien)}" placeholder="opcional" ${mine ? '' : 'readonly'}></div>
+        <div class="field"><label>${u.one}</label><input name="chapter" type="number" inputmode="decimal" step="any" min="0" value="${esc(q.chapter)}" ${mine ? '' : 'readonly'}></div>
+      </div>
+      ${mine ? pickerHtml(q.imageId, false, 'Captura de la escena (opcional)') : q.imageId ? `<img class="q-img" data-img="${q.imageId}" alt="">` : ''}
+      ${mine ? `<button class="btn primary block" type="submit">Guardar</button>${isNew ? '' : '<button class="btn danger block mt" type="button" id="qdel">Eliminar</button>'}` : ''}
+    </form>`);
+  hydrateImages(s);
+  if (!mine) return;
+  const pic = imagePicker(s, q.imageId, false);
+  if (!isNew) s.querySelector('#qdel').onclick = async () => {
+    if (!confirm('¿Eliminar esta cita?')) return;
+    await DB.deleteImage(q.imageId);
+    t.citas = t.citas.filter(x => x.id !== q.id); await save(t); render();
+  };
+  s.querySelector('#qf').onsubmit = async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    q.text = fd.get('text').trim(); q.quien = fd.get('quien').trim();
+    q.chapter = fd.get('chapter') === '' ? '' : numOr(fd.get('chapter'));
+    q.imageId = await pic.commit();
+    if (!q.text && !q.imageId) { toast('Escribe la frase o elige una captura'); return; }
+    t.citas = [...(t.citas || []).filter(x => x.id !== q.id), q];
+    await save(t); toast('Cita guardada'); render();
+  };
 }
 
 function bookmarkSheet(t, b) {
@@ -1002,6 +1148,8 @@ function renderStats() {
       <div class="stat"><b>${done}</b><span>terminados</span></div>
       <div class="stat"><b>${avg ? avg.toFixed(1) : '–'}</b><span>calificación promedio</span></div>
     </div>
+    ${streakGoalHtml()}
+    <button class="glass-card mt wrap-btn" id="openWrap">${icon('party-popper')} <span><b>Tu resumen ${new Date().getFullYear()}</b><span class="muted">Tus géneros, tu mejor historia y cuánto leyeron</span></span>${icon('chevron-right')}</button>
     ${per.length ? `<div class="glass-card mt"><div class="section-title"><h3>${icon('users')} ${per.length > 1 ? 'Entre las dos' : 'Tus números'}</h3></div>
       <table class="vs"><thead><tr><th></th>${per.map(p => `<th scope="col">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>
         ${row('Capítulos este mes', 'month')}${row('Capítulos en total', 'total')}${row('Títulos agregados', 'added')}
@@ -1017,6 +1165,85 @@ function renderStats() {
     ${topG.length ? `<div class="glass-card mt"><div class="section-title"><h3>${icon('heart')} Géneros favoritos</h3></div>
       <div class="hbars">${topG.map(([g, n]) => `<div class="hb" title="${esc(g)}: ${n} ${n === 1 ? 'título' : 'títulos'}"><span class="hl">${esc(g)}</span><span class="ht"><i style="width:${n / gmax * 100}%"></i></span><span class="hn">${n}</span></div>`).join('')}</div></div>` : ''}
     <p class="muted" style="font-size:.78rem;text-align:center;margin-top:14px">Los capítulos se cuentan desde que se usa el botón +1 o se avanza el "me quedé en".</p>`;
+  $('#openWrap').onclick = () => go('#/resumen');
+  $('#editGoal').onclick = goalSheet;
+}
+
+// ---------- racha y meta ----------
+const myLogs = (who = me()) => titles.flatMap(t => (t.log || []).filter(l => l.by === who).map(l => ({ ...l, t })));
+function streakOf(who = me()) {
+  const days = new Set(myLogs(who).map(l => localDate(new Date(l.d))));
+  const d = new Date(); let n = 0;
+  if (!days.has(localDate(d))) d.setDate(d.getDate() - 1); // hoy todavía puede leer
+  while (days.has(localDate(d))) { n++; d.setDate(d.getDate() - 1); }
+  // mejor racha
+  const sorted = [...days].sort(); let best = 0, run = 0, prev = null;
+  for (const k of sorted) { const cur = new Date(k + 'T12:00'); run = prev && (cur - prev) / 864e5 === 1 ? run + 1 : 1; best = Math.max(best, run); prev = cur; }
+  return { n, best, today: days.has(localDate()) };
+}
+const goalKey = () => 'goal:' + me();
+const getGoal = () => +(localStorage.getItem(goalKey()) || 0);
+function streakGoalHtml() {
+  const st = streakOf(), goal = getGoal(), month = new Date().toISOString().slice(0, 7);
+  const readM = myLogs().filter(l => l.d.slice(0, 7) === month).reduce((a, l) => a + l.n, 0);
+  const pct = goal ? Math.min(100, readM / goal * 100) : 0;
+  return `<div class="stats goal-row mt">
+    <div class="stat streak ${st.n ? 'on' : ''}">${icon('flame')}<b>${st.n}</b><span>${st.n === 1 ? 'día seguido' : 'días seguidos'}${st.n && !st.today ? ' · lee hoy para no perderla' : ''}</span>${st.best > st.n ? `<span class="muted mini">Mejor: ${st.best}</span>` : ''}</div>
+    <div class="stat goal">${icon('target')}<b>${goal ? `${readM}<small>/${goal}</small>` : '–'}</b><span>${goal ? (readM >= goal ? '¡Meta del mes cumplida!' : 'meta de capítulos del mes') : 'Sin meta este mes'}</span>
+      ${goal ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}<button class="btn small mt" id="editGoal">${goal ? 'Cambiar meta' : 'Poner meta'}</button></div>
+  </div>`;
+}
+function goalSheet() {
+  const s = openSheet(`<h3>${icon('target')} Meta del mes</h3>
+    <div class="field"><label>¿Cuántos capítulos quieres leer al mes?</label><input id="goalIn" type="number" inputmode="numeric" min="0" value="${getGoal() || ''}" placeholder="Ej. 40"></div>
+    <div class="seg" id="goalQuick">${[20, 40, 60, 100].map(n => `<button type="button" data-v="${n}">${n}</button>`).join('')}</div>
+    <button class="btn primary block mt" id="goalSave">Guardar</button>`);
+  s.querySelector('#goalQuick').onclick = e => { const b = e.target.closest('button'); if (b) s.querySelector('#goalIn').value = b.dataset.v; };
+  s.querySelector('#goalSave').onclick = () => { localStorage.setItem(goalKey(), Math.max(0, numOr(s.querySelector('#goalIn').value))); closeSheet(); renderStats(); toast('Meta guardada'); };
+}
+
+// ---------- resumen del año ----------
+function renderWrap() {
+  const year = new Date().getFullYear(), Y = String(year);
+  setHeader(`Resumen ${year}`, true);
+  $('#dock').hidden = false;
+  const logs = myLogs().filter(l => l.d.startsWith(Y));
+  const total = logs.reduce((a, l) => a + l.n, 0);
+  const byTitle = {}; logs.forEach(l => byTitle[l.t.id] = (byTitle[l.t.id] || 0) + l.n);
+  const topT = Object.entries(byTitle).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, n]) => ({ t: titles.find(x => x.id === id), n })).filter(x => x.t);
+  const finished = titles.filter(t => prog(t).status === 'terminado' && (prog(t).at || '').startsWith(Y));
+  const best = titles.filter(t => prog(t).rating && (byTitle[t.id] || (prog(t).at || '').startsWith(Y))).sort((a, b) => prog(b).rating - prog(a).rating)[0];
+  const gc = {}; Object.entries(byTitle).forEach(([id, n]) => (titles.find(x => x.id === id)?.genres || []).forEach(g => gc[g] = (gc[g] || 0) + n));
+  const topG = Object.entries(gc).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const months = {}; logs.forEach(l => { const m = l.d.slice(5, 7); months[m] = (months[m] || 0) + l.n; });
+  const topM = Object.entries(months).sort((a, b) => b[1] - a[1])[0];
+  const monthName = m => new Date(year, +m - 1, 1).toLocaleDateString('es', { month: 'long' });
+  const mine = titles.flatMap(t => (t.chapters || []).filter(c => c.by === me() && (c.date || '').startsWith(Y)));
+  const mc = {}; mine.forEach(c => (c.moods || []).forEach(m => { const o = moodOf(m); if (o) mc[o.id] = (mc[o.id] || 0) + 1; }));
+  const topMood = Object.entries(mc).sort((a, b) => b[1] - a[1])[0];
+  const others = readers().filter(r => r !== me()).map(r => ({ r, n: myLogs(r).filter(l => l.d.startsWith(Y)).reduce((a, l) => a + l.n, 0) }));
+  const st = streakOf();
+  const slide = (cls, inner) => `<section class="wrap-slide ${cls}">${inner}</section>`;
+  if (!total && !finished.length && !mine.length) {
+    app.innerHTML = `<div class="empty">${mascot('lee', 110)}<p>Todavía no hay lecturas registradas este año. Usa el botón +1 o avanza tus capítulos y aquí aparecerá tu resumen.</p></div>`;
+    return;
+  }
+  app.innerHTML = `<div class="wrap">
+    ${slide('red', `<p class="wk-k">${esc(me())}, este año leíste</p><p class="wk-big">${total}</p><p class="wk-k">${total === 1 ? 'capítulo' : 'capítulos'}</p>${mascot('feliz', 110)}`)}
+    ${topT.length ? slide('', `<p class="wk-k">Tu historia del año</p>${coverHtml(topT[0].t)}<p class="wk-name">${esc(topT[0].t.name)}</p><p class="wk-k">${topT[0].n} capítulos</p>
+      ${topT.length > 1 ? `<ol class="wk-list">${topT.slice(1).map(x => `<li>${esc(x.t.name)} <span class="muted">· ${x.n}</span></li>`).join('')}</ol>` : ''}`) : ''}
+    ${topG.length ? slide('black', `<p class="wk-k">Tus géneros</p><ol class="wk-list big">${topG.map(([g]) => `<li>${esc(g)}</li>`).join('')}</ol>`) : ''}
+    ${slide('', `<div class="wk-grid">
+      <div><b>${finished.length}</b><span>${finished.length === 1 ? 'historia terminada' : 'historias terminadas'}</span></div>
+      <div><b>${mine.length}</b><span>capítulos calificados</span></div>
+      <div><b>${st.best}</b><span>días de tu mejor racha</span></div>
+      <div><b>${topM ? monthName(topM[0]) : '–'}</b><span>tu mes más lector</span></div></div>
+      ${topMood ? `<p class="wk-k mt">Lo que más sentiste: <b>${moodOf(topMood[0]).label}</b> ${icon(moodOf(topMood[0]).icon)}</p>` : ''}`)}
+    ${best ? slide('red', `<p class="wk-k">Tu calificación más alta</p>${coverHtml(best)}<p class="wk-name">${esc(best.name)}</p>${hearts(prog(best).rating)}`) : ''}
+    ${others.length ? slide('black', `<p class="wk-k">Entre las dos</p><div class="wk-vs">${[{ r: me(), n: total }, ...others].map(o => `<div><b>${o.n}</b><span>${esc(o.r)}</span></div>`).join('')}</div>
+      <p class="wk-k">${(() => { const all = [{ r: me(), n: total }, ...others].sort((a, b) => b.n - a.n); return all[0].n === (all[1]?.n ?? -1) ? '¡Empate!' : `¡${esc(all[0].r)} leyó más!`; })()}</p>`) : ''}
+  </div>`;
+  hydrateImages(app);
 }
 
 // ---------- cuenta compartida ----------
@@ -1252,6 +1479,86 @@ async function drawNotifBox(box) {
     msg(r.sent ? 'Listo, debería llegarte en unos segundos.' : 'No se pudo enviar. Desactiva y vuelve a activar.');
   }));
   box.querySelector('#pushHora').onchange = () => { if (on) busy(box.querySelector('#pushHora'), async () => { await savePushSub(sub, selHora()); toast('Hora guardada'); }); else localStorage.setItem('pushHora', selHora()); };
+}
+
+// ---------- recomendar a la otra ----------
+function recoSheet(t) {
+  const others = readers().filter(r => r !== me());
+  let to = others[0];
+  const s = openSheet(`<h3>${icon('send')} Recomendar "${esc(t.name)}"</h3>
+    ${others.length > 1 ? `<div class="field"><label>Para</label><div class="seg" id="toSeg">${others.map(o => `<button type="button" data-v="${esc(o)}" class="${o === to ? 'on' : ''}">${esc(o)}</button>`).join('')}</div></div>` : `<p class="muted" style="margin-top:0">Para <b>${esc(to)}</b>. Le aparecerá en su inicio.</p>`}
+    <div class="field"><label>¿Por qué le va a gustar?</label><textarea id="recoNote" placeholder="Ej. El protagonista te va a encantar, ¡y llorarás en el capítulo 40!"></textarea></div>
+    <button class="btn primary block" id="recoSend">${icon('send')} Enviar recomendación</button>`);
+  s.querySelector('#toSeg')?.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; to = b.dataset.v; s.querySelectorAll('#toSeg button').forEach(x => x.classList.toggle('on', x === b)); });
+  s.querySelector('#recoSend').onclick = async () => {
+    t.recos = [...(t.recos || []).filter(r => !(r.to === to && r.from === me())), { id: uid(), from: me(), to, note: s.querySelector('#recoNote').value.trim(), d: today(), done: false }];
+    await save(t); closeSheet(); toast(`Se lo recomendaste a ${to}`);
+  };
+}
+
+// ---------- buscar datos por nombre ----------
+const GENRE_ES = { Action: 'Acción', Adventure: 'Aventura', Comedy: 'Comedia', Drama: 'Drama', Fantasy: 'Fantasía', Horror: 'Terror', Mystery: 'Misterio',
+  Psychological: 'Psicológico', Romance: 'Romance', 'Sci-Fi': 'Ciencia ficción', 'Slice of Life': 'Slice of life', Sports: 'Deportes', Supernatural: 'Sobrenatural',
+  Thriller: 'Suspenso', Music: 'Música', Fiction: '', 'Science Fiction': 'Ciencia ficción', 'Young Adult Fiction': '', Juvenile: '' };
+const ANILIST_TAGS = { Isekai: 'Isekai', Reincarnation: 'Reencarnación', 'Time Manipulation': 'Regresión', Villainess: 'Villana', 'Martial Arts': 'Artes marciales',
+  Royalty: 'Realeza', School: 'Escolar', Workplace: 'Oficina', 'Boys\' Love': 'BL', Yuri: 'GL', Josei: 'Josei', Shoujo: 'Shoujo', Shounen: 'Shounen', Seinen: 'Seinen', 'Video Games': 'Sistema / Juego' };
+const stripHtml = h => { const d = document.createElement('div'); d.innerHTML = h || ''; return d.textContent.trim(); };
+async function searchAniList(q) {
+  const query = `query($q:String){Page(perPage:8){media(search:$q,type:MANGA,sort:SEARCH_MATCH){id title{romaji english native} countryOfOrigin format status chapters genres
+    tags{name rank} startDate{year} coverImage{extraLarge large} description(asHtml:false) staff(perPage:2,sort:RELEVANCE){nodes{name{full}}}}}}`;
+  const res = await fetch('https://graphql.anilist.co', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query, variables: { q } }) });
+  if (!res.ok) throw new Error('AniList ' + res.status);
+  const { data } = await res.json();
+  return (data?.Page?.media || []).map(m => ({
+    name: m.title.english || m.title.romaji || m.title.native,
+    alt: [m.title.romaji, m.title.native].filter(x => x && x !== (m.title.english || m.title.romaji)).join(' · '),
+    author: (m.staff?.nodes || []).map(n => n.name.full).join(', '),
+    type: m.format === 'NOVEL' ? 'novela' : m.countryOfOrigin === 'KR' ? 'manhwa' : m.countryOfOrigin === 'CN' || m.countryOfOrigin === 'TW' ? 'manhua' : 'manga',
+    unit: m.format === 'NOVEL' ? 'cap' : 'cap',
+    emision: m.status === 'RELEASING' || m.status === 'HIATUS' || m.status === 'NOT_YET_RELEASED',
+    total: m.status === 'FINISHED' && m.chapters ? m.chapters : '',
+    genres: [...new Set([...(m.genres || []).map(g => GENRE_ES[g]), ...(m.tags || []).filter(x => x.rank >= 60).map(x => ANILIST_TAGS[x.name])].filter(Boolean))],
+    year: m.startDate?.year || '',
+    cover: m.coverImage?.extraLarge || m.coverImage?.large || '',
+    notes: stripHtml(m.description).slice(0, 600),
+  }));
+}
+async function searchBooks(q) {
+  const res = await fetch('https://www.googleapis.com/books/v1/volumes?maxResults=8&printType=books&q=' + encodeURIComponent(q));
+  if (!res.ok) throw new Error('Google Books ' + res.status);
+  const { items = [] } = await res.json();
+  return items.map(({ volumeInfo: v }) => ({
+    name: v.title + (v.subtitle ? ': ' + v.subtitle : ''),
+    alt: v.publisher || '',
+    author: (v.authors || []).join(', '),
+    type: 'libro', unit: 'pag', emision: false,
+    total: v.pageCount || '',
+    genres: [...new Set((v.categories || []).map(c => GENRE_ES[c]).filter(Boolean))],
+    year: (v.publishedDate || '').slice(0, 4),
+    cover: (v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail || '').replace('http://', 'https://').replace('&edge=curl', '').replace('zoom=1', 'zoom=2'),
+    notes: (v.description || '').slice(0, 600),
+  }));
+}
+function lookupSheet(q, books, pick) {
+  const s = openSheet(`<h3>${icon('search')} Resultados para "${esc(q)}"</h3>
+    <div class="seg" id="srcSeg"><button type="button" data-v="0" class="${books ? '' : 'on'}">Manhwa / manga</button><button type="button" data-v="1" class="${books ? 'on' : ''}">Libros</button></div>
+    <div id="lkBody" class="mt"></div>`);
+  const draw = async () => {
+    const body = s.querySelector('#lkBody');
+    body.innerHTML = `<p class="muted">${icon('refresh-cw', 'spin')} Buscando...</p>`;
+    try {
+      const list = await (books ? searchBooks(q) : searchAniList(q));
+      if (!list.length) { body.innerHTML = '<p class="muted">No encontré nada con ese nombre. Prueba con el nombre en inglés o coreano.</p>'; return; }
+      body.innerHTML = `<div class="list">${list.map((r, i) => `<div class="item lk" data-i="${i}">
+        ${r.cover ? `<img class="lk-cover" src="${esc(r.cover)}" alt="" loading="lazy">` : `<div class="lk-cover cover-ph">${icon('image')}</div>`}
+        <div class="body"><b>${esc(r.name)}</b>${r.alt ? `<div class="note">${esc(r.alt)}</div>` : ''}
+          <div class="note">${[typeOf(r.type).label, r.year, r.emision ? 'En emisión' : r.total ? `${r.total} ${r.unit === 'pag' ? 'páginas' : 'capítulos'}` : '', r.author].filter(Boolean).map(esc).join(' · ')}</div></div></div>`).join('')}</div>
+        <p class="muted" style="font-size:.75rem">Datos de ${books ? 'Google Books' : 'AniList'}. Revisa que estén bien antes de guardar.</p>`;
+      body.onclick = e => { const it = e.target.closest('[data-i]'); if (!it) return; closeSheet(); pick(list[+it.dataset.i]); toast('Datos completados'); };
+    } catch { body.innerHTML = '<p class="muted">No pude buscar ahora. Revisa tu conexión e inténtalo otra vez.</p>'; }
+  };
+  s.querySelector('#srcSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; books = b.dataset.v === '1'; s.querySelectorAll('#srcSeg button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
+  draw();
 }
 
 const blobToDataUrl = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
