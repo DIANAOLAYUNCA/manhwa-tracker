@@ -9,6 +9,8 @@ create table if not exists public.titulos (
   actualizado_por uuid default auth.uid()
 );
 alter table public.titulos enable row level security;
+-- Solo las usuarias con sesión pueden usar la tabla (los visitantes sin sesión, no).
+grant select, insert, update on public.titulos to authenticated;
 
 create policy "lectoras pueden ver" on public.titulos for select to authenticated using (true);
 create policy "lectoras pueden agregar" on public.titulos for insert to authenticated with check (true);
