@@ -85,10 +85,71 @@ window.addEventListener('hashchange', render);
 $('#backBtn').onclick = () => { closeSheet(); history.length > 1 ? history.back() : go(''); };
 $('#fab').onclick = () => go('#/nuevo');
 $('#menuBtn').onclick = openSettings;
+$('#dHome').onclick = () => { closeSheet(); location.hash ? go('') : window.scrollTo({ top: 0, behavior: 'smooth' }); };
+$('#dSearch').onclick = () => {
+  closeSheet();
+  const focus = () => { const q = $('#q'); if (q) { q.scrollIntoView({ block: 'center', behavior: 'smooth' }); q.focus(); } };
+  if (location.hash && location.hash !== '#/') { go(''); setTimeout(focus, 80); } else focus();
+};
+$('#dTheme').onclick = () => {
+  const now = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  localStorage.setItem('theme', now); applyTheme(); toast(now === 'dark' ? 'Modo oscuro 🌙' : 'Modo claro ☀️');
+};
+window.addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', window.scrollY > 10), { passive: true });
+
+// ---------- tema y decoración ----------
+function applyTheme() {
+  const pref = localStorage.getItem('theme') || 'auto';
+  const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name=theme-color]').content = dark ? '#150d19' : '#fbeff4';
+  $('#dTheme').innerHTML = dark
+    ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+    : '<svg viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg>';
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
+const decor = () => localStorage.getItem('decor') || 'mascota';
+const collageIds = () => JSON.parse(localStorage.getItem('collage') || '[]');
+async function applyBackground() {
+  const layer = $('#bgLayer');
+  layer.querySelector('.photo')?.remove();
+  const ids = collageIds();
+  if (decor() !== 'collage' || !ids.length) return;
+  const url = await DB.imageUrl(ids[0]);
+  if (!url) return;
+  const d = document.createElement('div'); d.className = 'photo'; d.style.backgroundImage = `url("${url}")`;
+  layer.appendChild(d);
+}
+const GREETINGS = ['¿Qué leemos hoy?', '¡Un capítulo más no hace daño!', 'Tus historias te esperan 💗', '¿Quién te hizo llorar hoy?', '¡No olvides tu marcador!'];
+function heroHtml() {
+  const reading = titles.filter(t => t.status === 'leyendo').length;
+  const hello = titles.length ? `${reading ? `Estás leyendo ${reading} ${reading === 1 ? 'historia' : 'historias'}` : 'Elige qué leer'}` : '¡Bienvenida!';
+  const ids = collageIds().slice(0, 6);
+  const wave = '<svg class="wave-line" viewBox="0 0 300 22" preserveAspectRatio="none"><path d="M0 11 Q 18.75 0 37.5 11 T 75 11 T 112.5 11 T 150 11 T 187.5 11 T 225 11 T 262.5 11 T 300 11" fill="none" stroke-width="2"/></svg>';
+  if (decor() === 'collage' && ids.length) {
+    return `<section class="home-hero">
+      <h2 class="big-title">Mis Manhwas</h2><p class="hello">${hello}</p>
+      <div class="collage n${ids.length}">${ids.map(id => `<img class="ph" data-img="${id}" data-ph="ph cover-ph" data-emoji="🌸" alt="">`).join('')}
+        <div class="mini-mascot">${mascot('saluda', 64)}</div></div>${wave}</section>`;
+  }
+  const g = GREETINGS[new Date().getDate() % GREETINGS.length];
+  return `<section class="home-hero">
+    <h2 class="big-title">Mis Manhwas</h2><p class="hello">${hello}</p>
+    <div class="mascot-row"><div class="bubble">${titles.length ? g : '¡Hola! Soy Mochi. Agrega tu primer título con el botón ＋'}</div>${mascot(titles.length ? 'saluda' : 'feliz', 120)}</div>${wave}</section>`;
+}
+
+// Redibuja el inicio por detrás de la hoja de ajustes sin cerrarla.
+function refreshHome() {
+  if (location.hash && location.hash !== '#/') return;
+  const hero = app.querySelector('.home-hero'); if (!hero) return;
+  const tmp = document.createElement('div'); tmp.innerHTML = heroHtml();
+  hero.replaceWith(tmp.firstElementChild); hydrateImages(app.querySelector('.home-hero'));
+}
 
 function setHeader(title, back) {
   $('#pageTitle').innerHTML = title;
   $('#backBtn').hidden = !back;
+  $('#topbar').hidden = !back;
 }
 
 function render() {
@@ -106,11 +167,11 @@ function render() {
 
 // ---------- biblioteca ----------
 function renderLibrary() {
-  setHeader('Mis Manhwas <span class="sparkle">✧</span>', false);
-  $('#fab').hidden = false;
+  setHeader('', false);
+  $('#dock').hidden = false;
   const rs = readers();
-  app.innerHTML = `
-    <input class="search" id="q" type="search" placeholder="🔍 Buscar por título, autor o género" value="${esc(ui.q)}">
+  app.innerHTML = `${heroHtml()}
+    <div class="search-wrap"><input class="search" id="q" type="search" placeholder="Buscar por título, autor o género" value="${esc(ui.q)}"></div>
     <div class="chips" id="statusChips">
       <button class="chip ${ui.status === 'todos' ? 'on' : ''}" data-v="todos">Todos</button>
       ${STATUSES.map(s => `<button class="chip ${ui.status === s.id ? 'on' : ''}" data-v="${s.id}">${s.emoji} ${s.label}</button>`).join('')}
@@ -146,6 +207,7 @@ function renderLibrary() {
       drawResults();
     };
   };
+  hydrateImages(app.querySelector('.home-hero'));
   chipGroup('statusChips', 'status'); chipGroup('typeChips', 'type'); chipGroup('readerChips', 'reader');
   drawResults();
 }
@@ -168,10 +230,10 @@ function drawResults() {
   $('#count').textContent = `${list.length} ${list.length === 1 ? 'título' : 'títulos'}`;
   const box = $('#results');
   if (!titles.length) {
-    box.innerHTML = `<div class="empty"><div class="big">🌷</div><p><b>Todavía no hay títulos</b></p><p>Toca el botón <b>＋</b> para agregar tu primer manhwa o libro.</p></div>`;
+    box.innerHTML = `<div class="empty"><p><b>Todavía no hay títulos</b></p><p>Toca el botón <b>＋</b> de abajo para agregar tu primer manhwa o libro.</p></div>`;
     return;
   }
-  if (!list.length) { box.innerHTML = `<div class="empty"><div class="big">🔎</div><p>No hay nada con esos filtros.</p></div>`; return; }
+  if (!list.length) { box.innerHTML = `<div class="empty">${mascot('wow', 90)}<p>No encontré nada con esos filtros.</p></div>`; return; }
   box.innerHTML = `<div class="grid">${list.map(t => {
     const u = unit(t), r = t.rating || avgChapters(t);
     return `<article class="card" data-id="${t.id}">
@@ -204,11 +266,11 @@ function renderForm(t) {
   const isNew = !t;
   t = t ? structuredClone(t) : { id: uid(), type: 'manhwa', status: 'leyendo', name: '', author: '', genres: [], rating: 0, current: 0, total: '', unit: 'cap', link: '', notes: '', reader: '', chapters: [], bookmarks: [], characters: [], createdAt: today() };
   setHeader(isNew ? 'Nuevo título ✿' : 'Editar título', true);
-  $('#fab').hidden = true;
+  $('#dock').hidden = true;
   let newCover = null, removeCover = false;
   const rs = readers();
   app.innerHTML = `
-    <form id="f">
+    <form id="f" class="glass-form">
       <div class="field"><label>Portada</label>
         <div class="picker">
           ${t.coverId ? `<img class="preview" id="cv" data-img="${t.coverId}" alt="">` : `<div class="preview" id="cv">🖼️</div>`}
@@ -305,8 +367,8 @@ function bindHeartsInput(box, set, get) {
 
 // ---------- detalle ----------
 function renderDetail(t, tab) {
-  setHeader(esc(t.name), true);
-  $('#fab').hidden = true;
+  setHeader('', true);
+  $('#dock').hidden = false;
   const u = unit(t), avg = avgChapters(t), pct = t.total ? Math.min(100, (t.current || 0) / t.total * 100) : 0;
   const ty = typeOf(t.type), st = statusOf(t.status);
   app.innerHTML = `
@@ -401,7 +463,7 @@ function tabChapters(t, body) {
   body.innerHTML = `
     <div class="section-title"><h3>Calificación por ${unit(t).one.toLowerCase()}</h3><button class="btn small primary" id="addCh">＋ Calificar</button></div>
     ${chs.length ? `<div class="list">${chs.map(c => chapterItem(t, c)).join('')}</div>`
-      : `<div class="empty"><div class="big">💌</div><p>Califica cada ${unit(t).one.toLowerCase()} con corazones, emociones y una nota.</p></div>`}`;
+      : `<div class="empty">${mascot('lee', 100)}<p>Califica cada ${unit(t).one.toLowerCase()} con corazones, emociones y una nota.</p></div>`}`;
   $('#addCh').onclick = () => chapterSheet(t, null);
   body.querySelectorAll('[data-ch]').forEach(el => el.onclick = () => chapterSheet(t, t.chapters.find(c => c.id === el.dataset.ch)));
 }
@@ -411,7 +473,7 @@ function tabBookmarks(t, body) {
   body.innerHTML = `
     <div class="section-title"><h3>Dónde me quedé</h3><button class="btn small primary" id="addBm">＋ Marcador</button></div>
     ${bms.length ? `<div class="list">${bms.map(b => bookmarkItem(t, b)).join('')}</div>`
-      : `<div class="empty"><div class="big">🔖</div><p>Guarda el ${unit(t).one.toLowerCase()}, la página o el panel donde te quedaste, con una captura si quieres.</p></div>`}`;
+      : `<div class="empty">${mascot('duerme', 100)}<p>Guarda el ${unit(t).one.toLowerCase()}, la página o el panel donde te quedaste, con una captura si quieres.</p></div>`}`;
   $('#addBm').onclick = () => bookmarkSheet(t, null);
   body.querySelectorAll('[data-bm]').forEach(el => el.onclick = () => bookmarkSheet(t, t.bookmarks.find(c => c.id === el.dataset.bm)));
 }
@@ -421,7 +483,7 @@ function tabCharacters(t, body) {
   body.innerHTML = `
     <div class="section-title"><h3>Personajes</h3><button class="btn small primary" id="addChar">＋ Personaje</button></div>
     ${cs.length ? `<div class="chars">${cs.map(charItem).join('')}</div>`
-      : `<div class="empty"><div class="big">👩‍❤️‍👨</div><p>Agrega a tus personajes con su foto de la galería.</p></div>`}`;
+      : `<div class="empty">${mascot('saluda', 100)}<p>Agrega a tus personajes con su foto de la galería.</p></div>`}`;
   $('#addChar').onclick = () => characterSheet(t, null);
   body.querySelectorAll('[data-char]').forEach(el => el.onclick = () => characterSheet(t, t.characters.find(c => c.id === el.dataset.char)));
 }
@@ -577,9 +639,20 @@ function characterSheet(t, c) {
 
 // ---------- ajustes y copia de seguridad ----------
 function openSettings() {
+  const theme = localStorage.getItem('theme') || 'auto';
   const s = openSheet(`
     <h3>Ajustes ⚙︎</h3>
-    <div class="field"><label>Nombres de quienes leen (separados por coma)</label>
+    <div class="field"><label>Tema</label><div class="seg" id="themeSeg">
+      ${[['light', '☀️ Claro'], ['dark', '🌙 Oscuro'], ['auto', '📱 Como el celular']].map(([v, l]) => `<button type="button" data-v="${v}" class="${theme === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div class="field"><label>Decoración de inicio</label><div class="seg" id="decorSeg">
+      <button type="button" data-v="mascota" class="${decor() === 'mascota' ? 'on' : ''}">🍡 Mochi, la mascota</button>
+      <button type="button" data-v="collage" class="${decor() === 'collage' ? 'on' : ''}">🖼️ Collage de mi protagonista</button></div></div>
+    <div id="collageBox" ${decor() === 'collage' ? '' : 'hidden'}>
+      <p class="muted" style="font-size:.85rem;margin:0 0 8px">Elige hasta 6 imágenes de tu galería. La primera también se usa como fondo difuminado.</p>
+      <div class="collage-pick" id="collagePick"></div>
+      <input type="file" accept="image/*" multiple id="collageFile" hidden>
+    </div>
+    <div class="field mt"><label>Nombres de quienes leen (separados por coma)</label>
       <input id="rd" value="${esc(readers().join(', '))}" placeholder="Yo, Mi hermana"></div>
     <button class="btn block" id="saveRd">Guardar nombres</button>
     <h3 class="mt">Copia de seguridad</h3>
@@ -587,7 +660,44 @@ function openSettings() {
     <div class="row"><button class="btn" id="exp">⬇️ Descargar copia</button><button class="btn" id="imp">⬆️ Cargar copia</button></div>
     <input type="file" id="impFile" accept=".json,application/json" hidden>
     <button class="btn danger block mt" id="wipe">Borrar todo</button>
-    <p class="muted" style="font-size:.75rem;text-align:center;margin-top:18px">Hecho con 💗 para dos lectoras</p>`);
+    <div style="text-align:center;margin-top:18px">${mascot('feliz', 70)}<p class="muted" style="font-size:.75rem;margin:4px 0 0">Hecho con 💗 para dos lectoras</p></div>`);
+  s.querySelector('#themeSeg').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    localStorage.setItem('theme', b.dataset.v); applyTheme();
+    s.querySelectorAll('#themeSeg button').forEach(x => x.classList.toggle('on', x === b));
+  };
+  s.querySelector('#decorSeg').onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    localStorage.setItem('decor', b.dataset.v);
+    s.querySelectorAll('#decorSeg button').forEach(x => x.classList.toggle('on', x === b));
+    s.querySelector('#collageBox').hidden = b.dataset.v !== 'collage';
+    await applyBackground(); refreshHome();
+  };
+  const drawCollage = async () => {
+    const ids = collageIds(), box = s.querySelector('#collagePick');
+    box.innerHTML = ids.map(id => `<div class="slot"><img data-img="${id}" alt=""><button class="x" data-x="${id}" aria-label="Quitar">✕</button></div>`).join('')
+      + (ids.length < 6 ? '<div class="slot" id="addSlot">＋</div>' : '');
+    await hydrateImages(box);
+    box.onclick = async e => {
+      const x = e.target.closest('[data-x]');
+      if (x) {
+        await DB.deleteImage(x.dataset.x);
+        localStorage.setItem('collage', JSON.stringify(collageIds().filter(i => i !== x.dataset.x)));
+        await applyBackground(); refreshHome(); return drawCollage();
+      }
+      if (e.target.closest('#addSlot')) s.querySelector('#collageFile').click();
+    };
+  };
+  s.querySelector('#collageFile').onchange = async e => {
+    const ids = collageIds();
+    for (const f of [...e.target.files].slice(0, 6 - ids.length)) {
+      const id = uid(); await DB.putImage(id, await resizeImage(f, 1000)); ids.push(id);
+    }
+    e.target.value = '';
+    localStorage.setItem('collage', JSON.stringify(ids));
+    await applyBackground(); refreshHome(); drawCollage();
+  };
+  drawCollage();
   s.querySelector('#saveRd').onclick = () => {
     const v = s.querySelector('#rd').value.split(',').map(x => x.trim()).filter(Boolean);
     localStorage.setItem('readers', JSON.stringify(v)); ui.reader = 'todos'; toast('Guardado ✓'); render();
@@ -597,7 +707,7 @@ function openSettings() {
   s.querySelector('#impFile').onchange = e => e.target.files[0] && importBackup(e.target.files[0]);
   s.querySelector('#wipe').onclick = async () => {
     if (!confirm('¿Borrar TODOS los títulos de este celular? Esto no se puede deshacer.')) return;
-    await DB.clearAll(); titles = []; toast('Todo borrado'); go(''); render();
+    await DB.clearAll(); titles = []; localStorage.removeItem('collage'); applyBackground(); toast('Todo borrado'); go(''); render();
   };
 }
 
@@ -606,7 +716,7 @@ async function exportBackup() {
   const imgs = await DB.allImages();
   const images = {};
   for (const i of imgs) images[i.id] = await blobToDataUrl(i.blob);
-  const data = { app: 'mis-manhwas', version: 1, exportedAt: today(), readers: readers(), titles, images };
+  const data = { app: 'mis-manhwas', version: 1, exportedAt: today(), readers: readers(), collage: collageIds(), decor: decor(), titles, images };
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
   const name = `mis-manhwas-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([blob], name, { type: 'application/json' });
@@ -628,6 +738,7 @@ async function importBackup(file) {
       if (!mine || (t.updatedAt || '') > (mine.updatedAt || '')) { await DB.putTitle(t); added++; }
     }
     titles = await DB.allTitles();
+    if (!collageIds().length && data.collage?.length) { localStorage.setItem('collage', JSON.stringify(data.collage)); localStorage.setItem('decor', data.decor || 'collage'); applyBackground(); }
     if (!localStorage.getItem('readers') && data.readers) localStorage.setItem('readers', JSON.stringify(data.readers));
     toast(`Copia cargada: ${added} títulos 💗`); go(''); render();
   } catch (e) { alert('Ese archivo no parece una copia de Mis Manhwas.'); }
@@ -635,6 +746,7 @@ async function importBackup(file) {
 
 // ---------- inicio ----------
 (async () => {
+  applyTheme(); applyBackground();
   titles = (await DB.allTitles()).map(t => ({ chapters: [], bookmarks: [], characters: [], genres: [], ...t }));
   render();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

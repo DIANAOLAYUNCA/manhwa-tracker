@@ -1,6 +1,8 @@
 # Mis Manhwas 🌸
 
-App de celular para calificar, ordenar y dar seguimiento a los manhwas (y también mangas, webtoons y libros) que leemos mi hermana y yo. Estilo tierno, rosado y oscuro.
+App de celular para calificar, ordenar y dar seguimiento a los manhwas (y también mangas, webtoons y libros) que leemos mi hermana y yo. Estilo tierno y rosado, con tarjetas de vidrio, modo claro y modo oscuro, y Mochi, la mascota de la app.
+
+App publicada: https://dianaolayunca.github.io/manhwa-tracker/
 
 ## Qué hace
 
@@ -11,6 +13,8 @@ App de celular para calificar, ordenar y dar seguimiento a los manhwas (y tambi�
 - **Marcadores** de dónde te quedaste: capítulo, página o panel, nota y captura opcional.
 - **Personajes** con foto de la galería, rol, notas y favoritos.
 - **Ordenar y filtrar** por estado, tipo, quién lo lee, calificación, nombre o progreso, y buscar por título, autor o género.
+- **Decoración**: Mochi la mascota, o un collage con hasta 6 imágenes de tu protagonista favorito (la primera se usa como fondo difuminado).
+- **Tema** claro, oscuro o como el celular, con el botón de la luna en la barra de abajo.
 - **Copia de seguridad**: descarga un archivo y cárgalo en otro celular para pasar la lista.
 
 Los datos se guardan solo en el celular (IndexedDB). No necesita internet después de abrirla la primera vez.
@@ -30,4 +34,4 @@ No hay que compilar nada: son archivos HTML, CSS y JavaScript. Para probarla en 
 npx serve .
 ```
 
-Archivos: `index.html`, `styles.css`, `app.js` (la app), `db.js` (almacenamiento), `sw.js` (funciona sin internet), `manifest.webmanifest` e `icons/`.
+Archivos: `index.html`, `styles.css`, `app.js` (la app), `mascot.js` (dibujo de Mochi), `db.js` (almacenamiento), `sw.js` (funciona sin internet), `manifest.webmanifest` e `icons/`.
