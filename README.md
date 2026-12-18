@@ -19,7 +19,15 @@ App publicada: https://dianaolayunca.github.io/manhwa-tracker/
 - **Géneros** con opciones para tocar (y agregar uno propio), y filtro por género en la lista.
 - **Copia de seguridad**: descarga un archivo y cárgalo en otro celular para pasar la lista.
 
-Los datos se guardan solo en el celular (IndexedDB). No necesita internet después de abrirla la primera vez.
+Los datos se guardan en el aparato (IndexedDB) y funcionan sin internet. Con cuenta, se sincronizan con Supabase para que las dos vean la misma lista en el celular y en la PC.
+
+## Lista compartida (Supabase)
+
+1. Crear un proyecto gratis en supabase.com.
+2. En SQL Editor, correr `supabase/configurar-base-de-datos.sql`.
+3. En Authentication › Sign In / Providers › Email, apagar *Confirm email*.
+4. Poner la Project URL y la publishable (anon) key en `config.js`. Nunca la secret ni la service_role.
+5. Cuando las dos hayan creado su cuenta, apagar *Allow new users to sign up* para que nadie más pueda entrar.
 
 ## Cómo instalarla en el celular
 
@@ -36,4 +44,4 @@ No hay que compilar nada: son archivos HTML, CSS y JavaScript. Para probarla en 
 npx serve .
 ```
 
-Archivos: `index.html`, `styles.css`, `app.js` (la app), `mascot.js` (dibujo de Mochi), `db.js` (almacenamiento), `sw.js` (funciona sin internet), `manifest.webmanifest` e `icons/`.
+Archivos: `index.html`, `styles.css`, `app.js` (la app), `mascot.js` (dibujo de Mochi), `db.js` (almacenamiento), `sync.js` (cuentas y sincronización), `config.js` (datos de Supabase), `vendor/supabase.js` (supabase-js), `sw.js` (funciona sin internet), `manifest.webmanifest` e `icons/`.

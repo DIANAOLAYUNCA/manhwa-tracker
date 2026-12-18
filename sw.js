@@ -1,5 +1,5 @@
-const CACHE = 'mis-manhwas-v3';
-const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'db.js', 'mascot.js', 'icons.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'mis-manhwas-v4';
+const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'db.js', 'mascot.js', 'icons.js', 'sync.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
@@ -9,6 +9,7 @@ self.addEventListener('activate', e => {
 // Red primero (para recibir mejoras), caché si no hay internet.
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  if (new URL(e.request.url).hostname.endsWith('supabase.co')) return; // datos compartidos: siempre en vivo
   e.respondWith(
     fetch(e.request).then(res => {
       const copy = res.clone();

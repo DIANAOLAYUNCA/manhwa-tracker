@@ -64,7 +64,10 @@ function toast(msg) {
 }
 async function save(t) {
   t.updatedAt = today();
+  if (Sync.user) t.updatedBy = Sync.name;
+  t._dirty = true;
   await DB.putTitle(t);
+  Sync.schedule();
   const i = titles.findIndex(x => x.id === t.id);
   if (i >= 0) titles[i] = t; else titles.push(t);
 }
@@ -139,13 +142,13 @@ function heroHtml() {
   const wave = '<svg class="wave-line" viewBox="0 0 300 22" preserveAspectRatio="none"><path d="M0 11 Q 18.75 0 37.5 11 T 75 11 T 112.5 11 T 150 11 T 187.5 11 T 225 11 T 262.5 11 T 300 11" fill="none" stroke-width="2"/></svg>';
   if (decor() === 'collage' && ids.length) {
     return `<section class="home-hero">
-      <h2 class="big-title">Mis Manhwas</h2><p class="hello">${hello}</p>
+      <h2 class="big-title">Mis Manhwas</h2><p class="hello">${hello}</p>${Sync.configured ? `<button class="sync-pill pill" id="syncPill">${syncPillHtml()}</button>` : ''}
       <div class="collage n${ids.length}">${ids.map(id => `<img class="ph" data-img="${id}" data-ph="ph cover-ph" data-icon="image" alt="">`).join('')}
         <div class="mini-mascot">${mascot('saluda', 64)}</div></div>${wave}</section>`;
   }
   const g = GREETINGS[new Date().getDate() % GREETINGS.length];
   return `<section class="home-hero">
-    <h2 class="big-title">Mis Manhwas</h2><p class="hello">${hello}</p>
+    <h2 class="big-title">Mis Manhwas</h2><p class="hello">${hello}</p>${Sync.configured ? `<button class="sync-pill pill" id="syncPill">${syncPillHtml()}</button>` : ''}
     <div class="mascot-row"><div class="bubble">${titles.length ? g : '¡Hola! Soy Mochi. Agrega tu primer título con el botón +'}</div>${mascot(titles.length ? 'saluda' : 'feliz', 120)}</div>${wave}</section>`;
 }
 
@@ -167,6 +170,7 @@ function render() {
   closeSheet();
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   window.scrollTo(0, 0);
+  if (parts[0] === 'cuenta') return renderAccount();
   if (parts[0] === 'nuevo') return renderForm(null);
   if (parts[0] === 'editar') return renderForm(titles.find(t => t.id === parts[1]));
   if (parts[0] === 't') {
@@ -222,6 +226,7 @@ function renderLibrary() {
     };
   };
   hydrateImages(app.querySelector('.home-hero'));
+  app.querySelector('#syncPill')?.addEventListener('click', () => Sync.user ? Sync.now() : go('#/cuenta'));
   chipGroup('statusChips', 'status'); chipGroup('typeChips', 'type'); chipGroup('readerChips', 'reader');
   drawResults();
 }
@@ -279,7 +284,7 @@ function drawResults() {
 // ---------- formulario de título ----------
 function renderForm(t) {
   const isNew = !t;
-  t = t ? structuredClone(t) : { id: uid(), type: 'manhwa', status: 'leyendo', name: '', author: '', genres: [], rating: 0, current: 0, total: '', unit: 'cap', link: '', notes: '', reader: '', chapters: [], bookmarks: [], characters: [], createdAt: today() };
+  t = t ? structuredClone(t) : { id: uid(), type: 'manhwa', status: 'leyendo', name: '', author: '', genres: [], rating: 0, current: 0, total: '', unit: 'cap', link: '', notes: '', reader: '', chapters: [], bookmarks: [], characters: [], createdAt: today(), addedBy: Sync.user ? Sync.name : '' };
   setHeader(isNew ? 'Nuevo título' : 'Editar título', true);
   $('#dock').hidden = true;
   let newCover = null, removeCover = false;
@@ -372,6 +377,7 @@ function renderForm(t) {
     const imgs = [t.coverId, ...t.bookmarks.map(b => b.imageId), ...t.characters.map(c => c.imageId)];
     for (const id of imgs) await DB.deleteImage(id);
     await DB.deleteTitle(t.id);
+    Sync.markDeleted(t.id);
     titles = titles.filter(x => x.id !== t.id);
     toast('Eliminado'); go('');
   };
@@ -469,7 +475,7 @@ function tabSummary(t, body) {
     ${best ? `<div class="mt"><div class="section-title"><h3>${icon('trophy')} Mejor ${unit(t).one.toLowerCase()}</h3></div>${chapterItem(t, best)}</div>` : ''}
     ${favs.length ? `<div class="mt"><div class="section-title"><h3>${icon('heart')} Favoritos</h3></div><div class="chars">${favs.map(charItem).join('')}</div></div>` : ''}
     ${t.notes ? `<div class="notes-box">${esc(t.notes)}</div>` : ''}
-    <p class="muted mt" style="font-size:.8rem">Agregado el ${fmtDate(t.createdAt)} · Actualizado el ${fmtDate(t.updatedAt)}</p>`;
+    <p class="muted mt" style="font-size:.8rem">Agregado${t.addedBy ? ' por ' + esc(t.addedBy) : ''} el ${fmtDate(t.createdAt)} · Actualizado${t.updatedBy ? ' por ' + esc(t.updatedBy) : ''} el ${fmtDate(t.updatedAt)}</p>`;
   body.onclick = e => {
     const it = e.target.closest('[data-ch]'); if (it) return chapterSheet(t, t.chapters.find(c => c.id === it.dataset.ch));
     const bm = e.target.closest('[data-bm]'); if (bm) return bookmarkSheet(t, t.bookmarks.find(c => c.id === bm.dataset.bm));
@@ -674,6 +680,92 @@ function characterSheet(t, c) {
   };
 }
 
+// ---------- cuenta compartida ----------
+async function reloadTitles() {
+  titles = (await DB.allTitles()).map(t => ({ chapters: [], bookmarks: [], characters: [], genres: [], ...t }));
+}
+window.addEventListener('sync-changed', async () => {
+  await reloadTitles();
+  const editing = !$('#sheet').hidden || /^#\/(nuevo|editar|cuenta)/.test(location.hash);
+  if (editing) return;
+  const y = window.scrollY; render(); window.scrollTo(0, y);
+});
+const SYNC_TEXT = {
+  'sin-configurar': ['cloud-off', 'Solo en este aparato'],
+  'sin-sesion': ['cloud-off', 'Sin sesión: solo en este aparato'],
+  'sincronizando': ['refresh-cw', 'Sincronizando...'],
+  'al-dia': ['cloud', 'Compartido y al día'],
+  'sin-internet': ['cloud-off', 'Sin internet: se guarda y se sube después'],
+  'error': ['cloud-off', 'No se pudo sincronizar'],
+};
+function syncPillHtml() {
+  const [ic, txt] = SYNC_TEXT[Sync.status.state] || SYNC_TEXT['sin-configurar'];
+  const who = Sync.user ? ` · ${esc(Sync.name)}` : '';
+  return `${icon(ic, Sync.status.state === 'sincronizando' ? 'spin' : '')} ${txt}${who}`;
+}
+function drawSyncPill() {
+  document.querySelectorAll('.sync-pill').forEach(el => el.innerHTML = syncPillHtml());
+  const box = document.querySelector('#accountBox'); if (box) drawAccountBox(box);
+}
+function drawAccountBox(box) {
+  if (!Sync.configured) {
+    box.innerHTML = `<p class="muted" style="font-size:.88rem;margin-top:0">Todavía no está conectada la base de datos compartida, así que tus títulos se guardan solo en este aparato.</p>`;
+    return;
+  }
+  if (!Sync.user) {
+    box.innerHTML = `<p class="muted" style="font-size:.88rem;margin-top:0">Entra con tu cuenta para ver la misma lista en el celular, en la PC y con tu hermana.</p>
+      <button class="btn primary block" id="goLogin">${icon('log-in')} Entrar o crear cuenta</button>`;
+    box.querySelector('#goLogin').onclick = () => { closeSheet(); go('#/cuenta'); };
+    return;
+  }
+  const st = Sync.status;
+  box.innerHTML = `<div class="sync-pill pill" style="margin-bottom:8px">${syncPillHtml()}</div>
+    <p class="muted" style="font-size:.85rem;margin:0 0 10px">${esc(Sync.user.email)}${st.last ? ` · última vez ${new Date(st.last).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}` : ''}${st.state === 'error' ? `<br>${esc(st.error)}` : ''}</p>
+    <div class="row"><button class="btn" id="syncNow">${icon('refresh-cw')} Sincronizar</button><button class="btn" id="logout">${icon('log-out')} Salir</button></div>`;
+  box.querySelector('#syncNow').onclick = () => Sync.now();
+  box.querySelector('#logout').onclick = async () => {
+    if (!confirm('¿Cerrar sesión? Tus títulos quedan guardados en este aparato, pero dejarán de compartirse hasta que vuelvas a entrar.')) return;
+    await Sync.logout(); closeSheet(); toast('Sesión cerrada');
+  };
+}
+function renderAccount() {
+  setHeader('', true);
+  $('#dock').hidden = true;
+  if (!Sync.configured) { app.innerHTML = `<div class="empty">${mascot('duerme', 110)}<p>Las cuentas todavía no están activadas.</p></div>`; return; }
+  if (Sync.user) { go(''); return; }
+  let mode = 'login';
+  const draw = () => {
+    app.innerHTML = `
+      <section class="home-hero"><h2 class="big-title">Mis Manhwas</h2>
+        <p class="hello">Una lista para las dos, en el celular y en la PC</p>
+        <div class="mascot-row"><div class="bubble">${mode === 'login' ? '¡Hola de nuevo! Entra con tu cuenta.' : 'Cada una crea su cuenta una sola vez.'}</div>${mascot('saluda', 110)}</div></section>
+      <form id="af" class="glass-form mt">
+        <div class="seg" id="modeSeg" style="margin-bottom:14px">
+          <button type="button" data-v="login" class="${mode === 'login' ? 'on' : ''}">${icon('log-in')} Entrar</button>
+          <button type="button" data-v="signup" class="${mode === 'signup' ? 'on' : ''}">${icon('user-plus')} Crear cuenta</button></div>
+        ${mode === 'signup' ? `<div class="field"><label>Tu nombre</label><input name="name" required placeholder="Ej. Betzabe" autocomplete="nickname"></div>` : ''}
+        <div class="field"><label>Correo</label><input name="email" type="email" required autocomplete="email" inputmode="email"></div>
+        <div class="field"><label>Contraseña</label><input name="password" type="password" required minlength="6" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"></div>
+        <p class="muted" id="aerr" style="color:#e05578;min-height:1.2em;margin:0 0 10px;font-size:.9rem"></p>
+        <button class="btn primary block" type="submit">${mode === 'login' ? 'Entrar' : 'Crear mi cuenta'}</button>
+        <button class="btn block mt" type="button" id="skip" style="box-shadow:none;background:transparent;border:0;color:var(--muted)">Ahora no, usar solo en este aparato</button>
+      </form>`;
+    $('#modeSeg').onclick = e => { const b = e.target.closest('button'); if (b) { mode = b.dataset.v; draw(); } };
+    $('#skip').onclick = () => { sessionStorage.setItem('skipLogin', '1'); go(''); };
+    $('#af').onsubmit = async e => {
+      e.preventDefault();
+      const fd = new FormData(e.target), btn = e.target.querySelector('[type=submit]');
+      btn.disabled = true; $('#aerr').textContent = '';
+      try {
+        if (mode === 'login') await Sync.login(fd.get('email').trim(), fd.get('password'));
+        else await Sync.signup(fd.get('email').trim(), fd.get('password'), fd.get('name').trim());
+        toast(`¡Hola, ${Sync.name}!`); go('');
+      } catch (err) { $('#aerr').textContent = err.message; btn.disabled = false; }
+    };
+  };
+  draw();
+}
+
 // ---------- ajustes y copia de seguridad ----------
 function openSettings() {
   const theme = localStorage.getItem('theme') || 'auto';
@@ -692,8 +784,10 @@ function openSettings() {
     <div class="field mt"><label>Nombres de quienes leen (separados por coma)</label>
       <input id="rd" value="${esc(readers().join(', '))}" placeholder="Yo, Mi hermana"></div>
     <button class="btn block" id="saveRd">Guardar nombres</button>
+    <h3 class="mt">Cuenta compartida</h3>
+    <div id="accountBox"></div>
     <h3 class="mt">Copia de seguridad</h3>
-    <p class="muted" style="font-size:.88rem;margin-top:0">Tus datos viven solo en este celular. Descarga una copia de vez en cuando, o pásala al celular de tu hermana para compartir la lista.</p>
+    <p class="muted" style="font-size:.88rem;margin-top:0">Descarga una copia de vez en cuando para tener un respaldo de tus títulos y fotos.</p>
     <div class="row"><button class="btn" id="exp">⬇️ Descargar copia</button><button class="btn" id="imp">⬆️ Cargar copia</button></div>
     <input type="file" id="impFile" accept=".json,application/json" hidden>
     <button class="btn danger block mt" id="wipe">Borrar todo</button>
@@ -735,6 +829,7 @@ function openSettings() {
     await applyBackground(); refreshHome(); drawCollage();
   };
   drawCollage();
+  drawAccountBox(s.querySelector('#accountBox'));
   s.querySelector('#saveRd').onclick = () => {
     const v = s.querySelector('#rd').value.split(',').map(x => x.trim()).filter(Boolean);
     localStorage.setItem('readers', JSON.stringify(v)); ui.reader = 'todos'; toast('Guardado'); render();
@@ -772,9 +867,9 @@ async function importBackup(file) {
     for (const [id, url] of Object.entries(data.images || {})) await DB.putImage(id, await (await fetch(url)).blob());
     for (const t of data.titles || []) {
       const mine = titles.find(x => x.id === t.id);
-      if (!mine || (t.updatedAt || '') > (mine.updatedAt || '')) { await DB.putTitle(t); added++; }
+      if (!mine || (t.updatedAt || '') > (mine.updatedAt || '')) { t._dirty = true; await DB.putTitle(t); added++; }
     }
-    titles = await DB.allTitles();
+    titles = await DB.allTitles(); Sync.schedule();
     if (!collageIds().length && data.collage?.length) { localStorage.setItem('collage', JSON.stringify(data.collage)); localStorage.setItem('decor', data.decor || 'collage'); applyBackground(); }
     if (!localStorage.getItem('readers') && data.readers) localStorage.setItem('readers', JSON.stringify(data.readers));
     toast(`Copia cargada: ${added} títulos`); go(''); render();
@@ -787,7 +882,10 @@ async function importBackup(file) {
   $('#dHome').innerHTML = icon('house'); $('#dSearch').innerHTML = icon('search');
   $('#fab').innerHTML = icon('plus'); $('#menuBtn').innerHTML = icon('settings');
   applyTheme(); applyBackground();
-  titles = (await DB.allTitles()).map(t => ({ chapters: [], bookmarks: [], characters: [], genres: [], ...t }));
+  await reloadTitles();
+  Sync.onStatus(drawSyncPill);
+  await Sync.init();
+  if (Sync.configured && !Sync.user && !sessionStorage.getItem('skipLogin') && !location.hash) location.replace('#/cuenta');
   render();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (navigator.storage?.persist) navigator.storage.persist();
