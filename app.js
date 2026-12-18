@@ -31,6 +31,9 @@ const OLD_MOODS = { '😍': 'amor', '😭': 'llore', '🔥': 'epico', '😂': 'r
 const moodOf = m => MOODS.find(x => x.id === (OLD_MOODS[m] || m));
 const GENRES = ['Romance', 'Fantasía', 'Acción', 'Aventura', 'Comedia', 'Drama', 'Romance histórico', 'Villana', 'Reencarnación', 'Regresión', 'Isekai', 'Realeza', 'Escolar', 'Oficina', 'Slice of life', 'Misterio', 'Suspenso', 'Psicológico', 'Terror', 'Sobrenatural', 'Artes marciales', 'Murim', 'Sistema / Juego', 'Ciencia ficción', 'Deportes', 'Música', 'BL', 'GL', 'Josei', 'Shoujo', 'Shounen', 'Seinen'];
 const BOOK_TYPES = ['libro', 'novela'];
+// Días en que sale capítulo nuevo (0 = domingo, como Date.getDay()).
+const DAYS = [[1, 'Lun'], [2, 'Mar'], [3, 'Mié'], [4, 'Jue'], [5, 'Vie'], [6, 'Sáb'], [0, 'Dom']];
+const DAY_NAMES = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
 
 const $ = sel => document.querySelector(sel);
 const app = $('#app');
@@ -45,7 +48,8 @@ const statusOf = id => STATUSES.find(s => s.id === id) || STATUSES[0];
 const today = () => new Date().toISOString();
 const fmtDate = iso => iso ? new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const unit = t => t.unit === 'pag' ? { one: 'Página', short: 'Pág.', many: 'páginas' } : { one: 'Capítulo', short: 'Cap.', many: 'capítulos' };
-const readers = () => JSON.parse(localStorage.getItem('readers') || '["Yo","Mi hermana"]');
+// Quienes leen: salen solos de las cuentas (cada una al entrar deja su nombre).
+const readers = () => Sync.user ? [...new Set([Sync.name, ...Sync.people])].filter(Boolean) : JSON.parse(localStorage.getItem('readers') || '["Yo"]');
 const numOr = (v, d = 0) => { const n = parseFloat(v); return isNaN(n) ? d : n; };
 
 function hearts(value, cls = '') {
@@ -54,7 +58,7 @@ function hearts(value, cls = '') {
   return h + '</span>';
 }
 function avgChapters(t) {
-  const r = (t.chapters || []).filter(c => c.rating > 0);
+  const r = (t.chapters || []).filter(c => c.rating > 0 && !c.extra);
   return r.length ? r.reduce((a, c) => a + c.rating, 0) / r.length : 0;
 }
 function toast(msg) {
@@ -64,6 +68,29 @@ function toast(msg) {
 }
 // Quién está usando la app: el nombre de la cuenta, o el primer lector de Ajustes.
 const me = () => (Sync.user ? Sync.name : (readers()[0] || 'Yo'));
+// ---------- fechas de actualización ----------
+const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const hasSchedule = t => (t.dias || []).length > 0 || !!t.proxima;
+const updatesOn = (t, d) => (t.dias || []).includes(d.getDay()) || t.proxima === localDate(d);
+// La próxima fecha (desde hoy) en que sale capítulo nuevo.
+function nextUpdate(t) {
+  if (!hasSchedule(t)) return null;
+  const d = new Date(); d.setHours(12, 0, 0, 0);
+  for (let i = 0; i < 400; i++) { if (updatesOn(t, d)) return new Date(d); d.setDate(d.getDate() + 1); }
+  return null;
+}
+function whenText(d) {
+  const diff = Math.round((d - new Date(new Date().setHours(12, 0, 0, 0))) / 864e5);
+  if (diff === 0) return 'hoy';
+  if (diff === 1) return 'mañana';
+  return d.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'short' });
+}
+function scheduleText(t) {
+  const ds = DAYS.filter(([n]) => (t.dias || []).includes(n)).map(([n]) => DAY_NAMES[n]);
+  const list = ds.length > 1 ? ds.slice(0, -1).join(', ') + ' y ' + ds.at(-1) : ds[0];
+  return ds.length === 7 ? 'Todos los días' : ds.length ? `Los ${list}` : '';
+}
+
 // ---------- progreso de cada lectora ----------
 // Lo que va cada una (capítulo, estado y calificación general) es personal y se guarda
 // en t.progress[nombre]. El resto del título (nombre, portada, total...) es compartido.
@@ -175,7 +202,7 @@ function applyTheme() {
   const pref = localStorage.getItem('theme') || 'auto';
   const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name=theme-color]').content = dark ? '#141011' : '#fbf5ed';
+  document.querySelector('meta[name=theme-color]').content = dark ? '#15110e' : '#fbf5ed';
   $('#dTheme').innerHTML = icon(dark ? 'sun' : 'moon');
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
@@ -247,9 +274,16 @@ function remindersHtml() {
   const reading = titles.filter(t => prog(t).status === 'leyendo' && !atEnd(t)).sort((a, b) => pAt(b).localeCompare(pAt(a)));
   const waiting = titles.filter(t => ['leyendo', 'pausado'].includes(prog(t).status) && daysSince(pAt(t)) >= 7)
     .sort((a, b) => pAt(a).localeCompare(pAt(b))).slice(0, 3);
-  if (!reading.length && !waiting.length) return '';
+  const now = new Date();
+  const fresh = titles.filter(t => updatesOn(t, now) && ['leyendo', 'pausado', 'terminado'].includes(prog(t).status));
+  if (!reading.length && !waiting.length && !fresh.length) return '';
   return `<section class="reminders">
-    ${reading.length ? `<div class="section-title"><h3>${icon('book-open')} Sigue leyendo</h3></div>
+    ${fresh.length ? `<div class="section-title"><h3>${icon('calendar-days')} Hoy se actualizan</h3></div>
+      <div class="list fresh">${fresh.map(t => `<div class="item" data-id="${t.id}">
+        <div class="ch">${icon('bell-ring')}</div>
+        <div class="body"><b>${esc(t.name)}</b><div class="note">Capítulo nuevo hoy · vas en ${unit(t).short.toLowerCase()} ${prog(t).current || 0}</div></div>
+        <span class="go">${icon('chevron-right')}</span></div>`).join('')}</div>` : ''}
+    ${reading.length ? `<div class="section-title ${fresh.length ? 'mt' : ''}"><h3>${icon('book-open')} Sigue leyendo</h3></div>
       <div class="continue-row">${reading.slice(0, 8).map(t => `<article class="cont" data-id="${t.id}">
         ${t.coverId ? `<img class="cont-cover" data-img="${t.coverId}" data-ph="cont-cover cover-ph" data-icon="${typeOf(t.type).icon}" alt="">` : `<div class="cont-cover cover-ph">${icon(typeOf(t.type).icon)}</div>`}
         <div class="cont-body"><div class="cont-title">${esc(t.name)}</div>
@@ -429,6 +463,9 @@ function renderForm(t) {
         <div class="field"><label id="curLbl">Voy en</label><input name="current" type="number" inputmode="numeric" min="0" ${t.total ? `max="${t.total}"` : ''} value="${p.current || 0}"></div>
         <div class="field"><label>Total (si sabes)</label><input name="total" type="number" inputmode="numeric" min="0" value="${esc(t.total)}"></div>
       </div>
+      <div class="field"><label>${icon('calendar-days')} Días en que sale capítulo nuevo</label><div class="seg days-pick" id="diasSeg">
+        ${DAYS.map(([n, l]) => `<button type="button" data-d="${n}" class="${(t.dias || []).includes(n) ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div class="row mt" style="align-items:center;gap:8px"><span class="muted" style="font-size:.85rem;flex:none">o en una fecha:</span><input name="proxima" type="date" value="${esc(t.proxima || '')}"></div></div>
       <div class="field"><label>Mi calificación general</label><div id="rateBox">${hearts(p.rating, 'input')}</div></div>
       <div class="field"><label>Link para leer</label><input name="link" type="url" value="${esc(t.link)}" placeholder="https://..."></div>
       <div class="field"><label>Notas</label><textarea name="notes" placeholder="¿Qué te pareció? ¿Teorías?">${esc(t.notes)}</textarea></div>
@@ -450,6 +487,13 @@ function renderForm(t) {
   };
   seg('typeSeg', 'type'); seg('statusSeg', 'status', p); seg('readerSeg', 'reader'); seg('unitSeg', 'unit');
   bindHeartsInput($('#rateBox'), v => p.rating = v, () => p.rating);
+  t.dias = [...(t.dias || [])];
+  $('#diasSeg').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const d = +b.dataset.d;
+    t.dias = t.dias.includes(d) ? t.dias.filter(x => x !== d) : [...t.dias, d];
+    b.classList.toggle('on');
+  };
   // El "voy en" no puede pasar del total.
   const curIn = $('#f [name=current]'), totIn = $('#f [name=total]');
   totIn.oninput = () => { const n = numOr(totIn.value); if (n > 0) curIn.max = n; else curIn.removeAttribute('max'); };
@@ -511,6 +555,7 @@ function renderForm(t) {
     if (cur > was && !isNew) t.log = [...(t.log || []), { d: today(), n: cur - was, by: me() }].slice(-400);
     if (cur !== was || p.status !== prog(t).status || p.rating !== prog(t).rating || isNew) setProg(t, { current: cur, status: p.status, rating: p.rating });
     t.link = fd.get('link').trim();
+    t.proxima = fd.get('proxima') || '';
     t.notes = fd.get('notes');
     if (newCover) { await DB.deleteImage(t.coverId); t.coverId = uid(); await DB.putImage(t.coverId, newCover); }
     else if (removeCover) { await DB.deleteImage(t.coverId); t.coverId = null; }
@@ -544,6 +589,7 @@ function renderDetail(t, tab) {
         <h2>${esc(t.name)}</h2>
         <div class="sub">${t.author ? esc(t.author) + ' · ' : ''}${icon(ty.icon)} ${ty.label}</div>
         <span class="pill">${icon(st.icon)} ${st.label}</span>${t.reader ? `<span class="pill">${icon('user')} ${esc(t.reader)}</span>` : ''}
+        ${hasSchedule(t) ? `<div class="upd-line">${icon('calendar-days')} ${[scheduleText(t), nextUpdate(t) ? 'próximo capítulo ' + whenText(nextUpdate(t)) : ''].filter(Boolean).join(' · ')}</div>` : ''}
         <div class="mt">${hearts(p.rating || avg)}</div>
         ${avg ? `<div class="muted" style="font-size:.8rem;margin-top:4px">Promedio de capítulos: ${avg.toFixed(1)} de 5</div>` : ''}
         <div class="mt row" style="gap:8px">
@@ -561,7 +607,7 @@ function renderDetail(t, tab) {
     ${others.length ? `<div class="others-prog">${others.map(o => `<div class="op glass">${icon(statusOf(o.status).icon)} <span><b>${esc(o.name)}</b> va en ${u.short.toLowerCase()} ${o.current || 0}${t.total ? '/' + t.total : ''} · ${statusOf(o.status).label}</span>${t.total ? `<div class="bar"><i style="width:${pctOf(o.current)}%"></i></div>` : ''}</div>`).join('')}</div>` : ''}
     <nav class="tabs">
       ${[['resumen', 'Resumen'], ['caps', u.many[0].toUpperCase() + u.many.slice(1)], ['marcadores', 'Marcadores'], ['personajes', 'Personajes']]
-        .map(([id, l]) => `<button class="tab ${tab === id ? 'on' : ''}" data-tab="${id}">${l}</button>`).join('')}
+        .map(([id, l]) => `<button class="tab ${tab === id || (id === 'caps' && tab === 'extras') ? 'on' : ''}" data-tab="${id}">${l}</button>`).join('')}
     </nav>
     <div id="tabBody"></div>`;
   hydrateImages(app);
@@ -578,7 +624,7 @@ function renderDetail(t, tab) {
     location.replace(`#/t/${t.id}/${b.dataset.tab}`);
   };
   const body = $('#tabBody');
-  ({ resumen: tabSummary, caps: tabChapters, marcadores: tabBookmarks, personajes: tabCharacters }[tab] || tabSummary)(t, body);
+  ({ resumen: tabSummary, caps: tabChapters, extras: (t, b) => tabChapters(t, b, true), marcadores: tabBookmarks, personajes: tabCharacters }[tab] || tabSummary)(t, body);
   hydrateImages(body);
 }
 
@@ -589,7 +635,7 @@ function tabSummary(t, body) {
   const favs = (t.characters || []).filter(c => c.fav);
   body.innerHTML = `
     <div class="stats">
-      <div class="stat"><b>${chs.length}</b><span>${unit(t).many} calificados</span></div>
+      <div class="stat"><b>${chs.filter(c => !c.extra).length}</b><span>${unit(t).many} calificados</span></div>
       <div class="stat"><b>${(t.bookmarks || []).length}</b><span>marcadores</span></div>
       <div class="stat"><b>${(t.characters || []).length}</b><span>personajes</span></div>
     </div>
@@ -613,8 +659,8 @@ function chapterItem(t, c) {
       ${likes.length ? `<span class="${likes.includes(me()) ? 'liked' : ''}">${icon('heart', 'fill')} ${likes.length}</span>` : ''}
       ${coms.length ? `<span>${icon('message-circle')} ${coms.length}</span>` : ''}</div>` : '';
   return `<div class="item" data-ch="${c.id}">
-    <div class="ch">${unit(t).short}<b>${esc(c.num)}</b></div>
-    <div class="body">${social}${hearts(c.rating)}${c.moods?.length ? `<div class="moods">${c.moods.map(moodOf).filter(Boolean).map(m => `<span class="mood-tag">${icon(m.icon)} ${m.label}</span>`).join('')}</div>` : ''}
+    <div class="ch ${c.extra ? 'extra' : ''}">${c.extra ? 'Extra' : unit(t).short}<b>${esc(c.num)}</b></div>
+    <div class="body">${c.extra && c.titulo ? `<div class="ex-name">${esc(c.titulo)}</div>` : ''}${social}${hearts(c.rating)}${c.moods?.length ? `<div class="moods">${c.moods.map(moodOf).filter(Boolean).map(m => `<span class="mood-tag">${icon(m.icon)} ${m.label}</span>`).join('')}</div>` : ''}
       ${c.note ? `<div class="note">${esc(c.note)}</div>` : ''}<div class="date">${fmtDate(c.date)}</div></div></div>`;
 }
 function bookmarkItem(t, b) {
@@ -629,13 +675,20 @@ function charItem(c) {
     <div class="name">${c.fav ? `<span class="fav">${icon('heart', 'fill')}</span> ` : ''}${esc(c.name)}</div>${c.role ? `<div class="role">${esc(c.role)}</div>` : ''}</div>`;
 }
 
-function tabChapters(t, body) {
-  const chs = [...(t.chapters || [])].sort((a, b) => numOr(b.num) - numOr(a.num));
+// Capítulos y extras (historias especiales, capítulos bonus) en la misma pestaña.
+function tabChapters(t, body, extras = false) {
+  const all = t.chapters || [];
+  const nEx = all.filter(c => c.extra).length;
+  const chs = all.filter(c => !!c.extra === extras).sort((a, b) => numOr(b.num) - numOr(a.num));
+  const u1 = unit(t).one.toLowerCase();
   body.innerHTML = `
-    <div class="section-title"><h3>Calificación por ${unit(t).one.toLowerCase()}</h3><button class="btn small primary" id="addCh">${icon('plus')} Calificar</button></div>
+    <div class="seg ch-switch"><button type="button" data-v="caps" class="${extras ? '' : 'on'}">${unit(t).many[0].toUpperCase() + unit(t).many.slice(1)} (${all.length - nEx})</button><button type="button" data-v="extras" class="${extras ? 'on' : ''}">${icon('sparkles')} Extras (${nEx})</button></div>
+    <div class="section-title mt"><h3>${extras ? 'Extras y especiales' : 'Calificación por ' + u1}</h3><button class="btn small primary" id="addCh">${icon('plus')} ${extras ? 'Agregar extra' : 'Calificar'}</button></div>
     ${chs.length ? `<div class="list">${chs.map(c => chapterItem(t, c)).join('')}</div>`
-      : `<div class="empty">${mascot('lee', 100)}<p>Califica cada ${unit(t).one.toLowerCase()} con corazones, emociones y una nota.</p></div>`}`;
-  $('#addCh').onclick = () => chapterSheet(t, null);
+      : extras ? `<div class="empty">${mascot('lee', 100)}<p>Aquí van los capítulos extra, especiales o side stories. Califícalos aparte sin cambiar en qué ${u1} vas.</p></div>`
+      : `<div class="empty">${mascot('lee', 100)}<p>Califica cada ${u1} con corazones, emociones y una nota.</p></div>`}`;
+  body.querySelector('.ch-switch').onclick = e => { const b = e.target.closest('button'); if (b) location.replace(`#/t/${t.id}/${b.dataset.v}`); };
+  $('#addCh').onclick = () => chapterSheet(t, null, extras);
   body.querySelectorAll('[data-ch]').forEach(el => el.onclick = () => chapterSheet(t, t.chapters.find(c => c.id === el.dataset.ch)));
 }
 
@@ -703,19 +756,23 @@ const pickerHtml = (id, round, label) => `
       <button type="button" class="btn small danger" data-rm ${id ? '' : 'hidden'}>Quitar</button>
     </div><input type="file" accept="image/*"></div></div>`;
 
-function chapterSheet(t, c) {
-  const isNew = !c, u = unit(t);
-  c = c ? { ...c, moods: (c.moods || []).map(m => OLD_MOODS[m] || m) } : { id: uid(), num: (prog(t).current || 0) || 1, rating: 0, moods: [], note: '', date: today(), by: me() };
+function chapterSheet(t, c, extra = false) {
+  const isNew = !c, u0 = unit(t);
+  if (!isNew) extra = !!c.extra;
+  const u = extra ? { one: 'Extra' } : u0;
+  const nextExtra = Math.max(0, ...(t.chapters || []).filter(x => x.extra && x.by === me()).map(x => numOr(x.num))) + 1;
+  c = c ? { ...c, moods: (c.moods || []).map(m => OLD_MOODS[m] || m) } : { id: uid(), num: extra ? nextExtra : (prog(t).current || 0) || 1, rating: 0, moods: [], note: '', date: today(), by: me(), ...(extra ? { extra: true, titulo: '' } : {}) };
   if (!isNew && c.by && c.by !== me()) return chapterView(t, c);
   const s = openSheet(`
-    <h3>${isNew ? 'Calificar' : 'Editar'} ${u.one.toLowerCase()}</h3>
+    <h3>${isNew ? (extra ? 'Agregar' : 'Calificar') : 'Editar'} ${u.one.toLowerCase()}</h3>
     <form id="cf">
-      <div class="field"><label>${u.one} #</label><input name="num" type="number" inputmode="decimal" step="any" min="0" value="${esc(c.num)}" required></div>
+      <div class="${extra ? 'row' : ''}"><div class="field"><label>${u.one} #</label><input name="num" type="number" inputmode="decimal" step="any" min="0" value="${esc(c.num)}" required></div>
+      ${extra ? `<div class="field" style="flex:2"><label>Nombre (opcional)</label><input name="titulo" value="${esc(c.titulo || '')}" placeholder="Ej. Especial de Navidad"></div>` : ''}</div>
       <div class="field"><label>¿Cuánto te gustó?</label><div id="crate">${hearts(c.rating, 'input')}</div></div>
       <div class="field"><label>¿Cómo te hizo sentir?</label><div class="seg mood-pick" id="moods">
         ${MOODS.map(m => `<button type="button" data-m="${m.id}" class="${c.moods.includes(m.id) ? 'on' : ''}">${icon(m.icon)} ${m.label}</button>`).join('')}</div></div>
       <div class="field"><label>Detalle de la calificación</label><textarea name="note" placeholder="Lo que pasó, lo que te gustó o no...">${esc(c.note)}</textarea></div>
-      ${isNew ? `<label class="muted" style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" name="adv" checked> Actualizar "me quedé en" a este ${u.one.toLowerCase()}</label>` : ''}
+      ${isNew && !extra ? `<label class="muted" style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" name="adv" checked> Actualizar "me quedé en" a este ${u.one.toLowerCase()}</label>` : ''}
       <button class="btn primary block" type="submit">Guardar</button>
       ${isNew ? '' : '<button class="btn danger block mt" type="button" id="cdel">Eliminar</button>'}
     </form>
@@ -735,8 +792,9 @@ function chapterSheet(t, c) {
     e.preventDefault();
     const fd = new FormData(e.target);
     c.num = numOr(fd.get('num')); c.note = fd.get('note');
+    if (extra) c.titulo = (fd.get('titulo') || '').trim();
     const others = t.chapters.filter(x => x.id !== c.id);
-    const dup = others.find(x => x.num === c.num && (x.by || '') === (c.by || ''));
+    const dup = others.find(x => x.num === c.num && !!x.extra === extra && (x.by || '') === (c.by || ''));
     if (dup && !confirm(`Ya calificaste el ${u.one.toLowerCase()} ${c.num}. ¿Reemplazarlo?`)) return;
     const fresh = t.chapters.find(x => x.id === c.id);
     if (fresh) { c.likes = fresh.likes; c.comments = fresh.comments; } // no pisar reacciones nuevas
@@ -750,17 +808,17 @@ function chapterSheet(t, c) {
 function chapterView(t, c) {
   const u = unit(t);
   const s = openSheet(`
-    <h3>${u.one} ${esc(c.num)} · calificación de ${esc(c.by)}</h3>
+    <h3>${c.extra ? 'Extra' : u.one} ${esc(c.num)}${c.extra && c.titulo ? ': ' + esc(c.titulo) : ''} · calificación de ${esc(c.by)}</h3>
     <div class="item" style="cursor:default"><div class="body">${hearts(c.rating)}
       ${c.moods?.length ? `<div class="moods">${c.moods.map(moodOf).filter(Boolean).map(m => `<span class="mood-tag">${icon(m.icon)} ${m.label}</span>`).join('')}</div>` : ''}
       ${c.note ? `<div class="note">${esc(c.note)}</div>` : ''}<div class="date">${fmtDate(c.date)}</div></div></div>
     <div id="social" class="mt"></div>
-    <button class="btn block mt" id="rateMine">${icon('heart')} Calificar yo también este ${u.one.toLowerCase()}</button>`);
+    <button class="btn block mt" id="rateMine">${icon('heart')} Calificar yo también este ${c.extra ? 'extra' : u.one.toLowerCase()}</button>`);
   drawSocial(t, c, s.querySelector('#social'));
   s.querySelector('#rateMine').onclick = () => {
-    const mine = t.chapters.find(x => x.num === c.num && x.by === me());
-    chapterSheet(t, mine || null);
-    if (!mine) $('#cf [name=num]').value = c.num;
+    const mine = t.chapters.find(x => x.num === c.num && !!x.extra === !!c.extra && x.by === me());
+    chapterSheet(t, mine || null, !!c.extra);
+    if (!mine) { $('#cf [name=num]').value = c.num; if (c.extra && $('#cf [name=titulo]')) $('#cf [name=titulo]').value = c.titulo || ''; }
   };
 }
 
@@ -803,7 +861,7 @@ function refreshBehindSheet() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   const t = titles.find(x => x.id === parts[1]); if (!t) return;
   const tab = parts[2] || 'resumen';
-  ({ resumen: tabSummary, caps: tabChapters, marcadores: tabBookmarks, personajes: tabCharacters }[tab] || tabSummary)(t, body);
+  ({ resumen: tabSummary, caps: tabChapters, extras: (t, b) => tabChapters(t, b, true), marcadores: tabBookmarks, personajes: tabCharacters }[tab] || tabSummary)(t, body);
   hydrateImages(body);
 }
 
@@ -1048,14 +1106,13 @@ function openSettings() {
       <div class="collage-pick" id="collagePick"></div>
       <input type="file" accept="image/*" multiple id="collageFile" hidden>
     </div>
-    <div class="field mt"><label>Nombres de quienes leen (separados por coma)</label>
-      <input id="rd" value="${esc(readers().join(', '))}" placeholder="Yo, Mi hermana"></div>
-    <button class="btn block" id="saveRd">Guardar nombres</button>
+    <h3 class="mt">${icon('bell')} Notificaciones</h3>
+    <div id="notifBox" class="notif-box"></div>
     <h3 class="mt">Cuenta compartida</h3>
     <div id="accountBox"></div>
     <h3 class="mt">Copia de seguridad</h3>
     <p class="muted" style="font-size:.88rem;margin-top:0">Descarga una copia de vez en cuando para tener un respaldo de tus títulos y fotos.</p>
-    <div class="row"><button class="btn" id="exp">⬇️ Descargar copia</button><button class="btn" id="imp">⬆️ Cargar copia</button></div>
+    <div class="row"><button class="btn" id="exp">${icon('download')} Descargar copia</button><button class="btn" id="imp">${icon('upload')} Cargar copia</button></div>
     <input type="file" id="impFile" accept=".json,application/json" hidden>
     <button class="btn danger block mt" id="wipe">Borrar todo</button>
     <div style="text-align:center;margin-top:18px">${mascot('feliz', 70)}<p class="muted" style="font-size:.75rem;margin:4px 0 0">Hecho con cariño para dos lectoras</p></div>`);
@@ -1097,10 +1154,7 @@ function openSettings() {
   };
   drawCollage();
   drawAccountBox(s.querySelector('#accountBox'));
-  s.querySelector('#saveRd').onclick = () => {
-    const v = s.querySelector('#rd').value.split(',').map(x => x.trim()).filter(Boolean);
-    localStorage.setItem('readers', JSON.stringify(v)); ui.reader = 'todos'; toast('Guardado'); render();
-  };
+  drawNotifBox(s.querySelector('#notifBox'));
   s.querySelector('#exp').onclick = exportBackup;
   s.querySelector('#imp').onclick = () => s.querySelector('#impFile').click();
   s.querySelector('#impFile').onchange = e => e.target.files[0] && importBackup(e.target.files[0]);
@@ -1108,6 +1162,82 @@ function openSettings() {
     if (!confirm('¿Borrar TODOS los títulos de este celular? Esto no se puede deshacer.')) return;
     await DB.clearAll(); titles = []; localStorage.removeItem('collage'); applyBackground(); toast('Todo borrado'); go(''); render();
   };
+}
+
+// ---------- notificaciones al celular ----------
+// El servidor (función "recordatorios" de Supabase) revisa cada hora y avisa, a la hora elegida,
+// de los títulos que se actualizan ese día.
+const FN_URL = () => (window.SUPABASE_URL || '') + '/functions/v1/recordatorios';
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64ToBytes = b64 => { const s = atob((b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+async function fnCall(method, body) {
+  const headers = { apikey: window.SUPABASE_KEY || '', 'Content-Type': 'application/json' };
+  const tk = Sync.user ? await Sync.token() : '';
+  if (tk) headers.Authorization = 'Bearer ' + tk;
+  let res;
+  try { res = await fetch(FN_URL(), { method, headers, body: body ? JSON.stringify(body) : undefined }); }
+  catch { throw new Error('No se pudo conectar con el servidor de notificaciones. Si es la primera vez, falta crear la función "recordatorios" en Supabase.'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(res.status === 404 ? 'Falta crear la función "recordatorios" en Supabase.' : (data.error || 'Error ' + res.status));
+  return data;
+}
+async function currentPushSub() {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+async function enablePush(hora) {
+  if (Notification.permission === 'denied') throw new Error('Las notificaciones están bloqueadas para esta app. Actívalas en los ajustes del celular.');
+  if (await Notification.requestPermission() !== 'granted') throw new Error('No se dio permiso para las notificaciones.');
+  const { publicKey } = await fnCall('GET');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+  await savePushSub(sub, hora);
+}
+async function savePushSub(sub, hora) {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { error } = await Sync.client.from('push_subs').upsert({ endpoint: sub.endpoint, user_id: Sync.user.id, sub: sub.toJSON(), tz, hora });
+  if (error) throw new Error(/push_subs/.test(error.message || '') ? 'Falta correr el código de notificaciones en Supabase (notificaciones.sql).' : error.message);
+  localStorage.setItem('pushHora', hora);
+}
+async function disablePush() {
+  const sub = await currentPushSub();
+  if (!sub) return;
+  await Sync.client.from('push_subs').delete().eq('endpoint', sub.endpoint);
+  await sub.unsubscribe();
+}
+async function drawNotifBox(box) {
+  if (!box) return;
+  const p = (t, extra = '') => `<p class="muted" style="font-size:.88rem;margin:0 0 10px">${t}</p>${extra}`;
+  if (!Sync.configured || !Sync.user) { box.innerHTML = p('Entra con tu cuenta para recibir avisos cuando salgan capítulos nuevos.'); return; }
+  if (isIOS() && !isStandalone()) {
+    box.innerHTML = p(`En iPhone las notificaciones solo funcionan con la app instalada. Toca ${icon('share')} <b>Compartir</b> en Safari, elige <b>Agregar a inicio</b> y abre la app desde ese icono. Luego vuelve aquí.`);
+    return;
+  }
+  if (!pushSupported()) { box.innerHTML = p('Este navegador no permite notificaciones.'); return; }
+  const sub = await currentPushSub();
+  const on = !!sub && Notification.permission === 'granted';
+  const hora = +(localStorage.getItem('pushHora') || 19);
+  const opts = Array.from({ length: 16 }, (_, i) => i + 7).map(h => `<option value="${h}" ${h === hora ? 'selected' : ''}>${h <= 12 ? h : h - 12}:00 ${h < 12 ? 'a. m.' : 'p. m.'}</option>`).join('');
+  box.innerHTML = p(on ? 'Activadas en este aparato. Te avisamos los días en que sale capítulo nuevo de lo que lees, y los sábados de lo que dejaste esperando.'
+      : 'Recibe un aviso los días en que sale capítulo nuevo (según los días que pongas en cada título).')
+    + `<div class="field"><label>Hora del aviso</label><select id="pushHora">${opts}</select></div>
+    ${on ? `<div class="row"><button class="btn" id="pushTest">${icon('bell-ring')} Probar</button><button class="btn" id="pushOff">${icon('bell-off')} Desactivar</button></div>`
+        : `<button class="btn primary block" id="pushOn">${icon('bell')} Activar notificaciones</button>`}
+    <p class="muted" id="pushMsg" style="font-size:.85rem;margin:8px 0 0" hidden></p>`;
+  const msg = t => { const m = box.querySelector('#pushMsg'); m.hidden = !t; m.textContent = t || ''; };
+  const busy = async (btn, fn) => { btn.disabled = true; msg(''); try { await fn(); } catch (e) { msg(e.message || String(e)); } finally { btn.disabled = false; } };
+  const selHora = () => +box.querySelector('#pushHora').value;
+  box.querySelector('#pushOn')?.addEventListener('click', e => busy(e.currentTarget, async () => { await enablePush(selHora()); toast('Notificaciones activadas'); await drawNotifBox(box); }));
+  box.querySelector('#pushOff')?.addEventListener('click', e => busy(e.currentTarget, async () => { await disablePush(); toast('Notificaciones desactivadas'); await drawNotifBox(box); }));
+  box.querySelector('#pushTest')?.addEventListener('click', e => busy(e.currentTarget, async () => {
+    const r = await fnCall('POST', { prueba: true });
+    msg(r.sent ? 'Listo, debería llegarte en unos segundos.' : 'No se pudo enviar. Desactiva y vuelve a activar.');
+  }));
+  box.querySelector('#pushHora').onchange = () => { if (on) busy(box.querySelector('#pushHora'), async () => { await savePushSub(sub, selHora()); toast('Hora guardada'); }); else localStorage.setItem('pushHora', selHora()); };
 }
 
 const blobToDataUrl = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });

@@ -29,6 +29,14 @@ Los datos se guardan en el aparato (IndexedDB) y funcionan sin internet. Con cue
 4. Poner la Project URL y la publishable (anon) key en `config.js`. Nunca la secret ni la service_role.
 5. Cuando las dos hayan creado su cuenta, apagar *Allow new users to sign up* para que nadie más pueda entrar.
 
+## Notificaciones (capítulos nuevos)
+
+1. En Supabase › SQL Editor, correr `supabase/notificaciones.sql`.
+2. En Supabase › Edge Functions › *Deploy a new function* › *Via Editor*, llamarla `recordatorios`, pegar `supabase/functions/recordatorios/index.ts`, desactivar *Verify JWT* y desplegar.
+3. En la app: Ajustes › Notificaciones › Activar. En iPhone primero hay que instalar la app en la pantalla de inicio.
+
+Cada hora la base de datos llama a la función, que avisa a cada una, a la hora que eligió, de los títulos que se actualizan ese día (según los días puestos en cada título).
+
 ## Cómo instalarla en el celular
 
 Es una app web instalable (PWA). Una vez publicada en una dirección web:
