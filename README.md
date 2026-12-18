@@ -1,6 +1,6 @@
 # Mis Manhwas 🌸
 
-App de celular para calificar, ordenar y dar seguimiento a los manhwas (y también mangas, webtoons y libros) que leemos mi hermana y yo. Estilo tierno y rosado, con tarjetas de vidrio, modo claro y modo oscuro, y Mochi, la mascota de la app.
+App de celular para calificar, ordenar y dar seguimiento a los manhwas (y también mangas, webtoons y libros) que leemos mi hermana y yo. Estilo tierno y rosado, con tarjetas de vidrio, modo claro y modo oscuro, y dos perritos como mascotas (una bulldog francesa crema y un pug negro), con colores crema, rojo y negro.
 
 App publicada: https://dianaolayunca.github.io/manhwa-tracker/
 
@@ -13,7 +13,7 @@ App publicada: https://dianaolayunca.github.io/manhwa-tracker/
 - **Marcadores** de dónde te quedaste: capítulo, página o panel, nota y captura opcional.
 - **Personajes** con foto de la galería, rol, notas y favoritos.
 - **Ordenar y filtrar** por estado, tipo, quién lo lee, calificación, nombre o progreso, y buscar por título, autor o género.
-- **Decoración**: Mochi la mascota, o un collage con hasta 6 imágenes de tu protagonista favorito (la primera se usa como fondo difuminado).
+- **Decoración**: los perritos, o un collage con hasta 6 imágenes de tu protagonista favorito (la primera se usa como fondo difuminado).
 - **Tema** claro, oscuro o como el celular, con el botón de la luna en la barra de abajo.
 - **Íconos**: sin emojis; se usan íconos de [Lucide](https://lucide.dev) (licencia ISC, copia local en `icons.js`).
 - **Géneros** con opciones para tocar (y agregar uno propio), y filtro por género en la lista.
@@ -44,4 +44,4 @@ No hay que compilar nada: son archivos HTML, CSS y JavaScript. Para probarla en 
 npx serve .
 ```
 
-Archivos: `index.html`, `styles.css`, `app.js` (la app), `mascot.js` (dibujo de Mochi), `db.js` (almacenamiento), `sync.js` (cuentas y sincronización), `config.js` (datos de Supabase), `vendor/supabase.js` (supabase-js), `sw.js` (funciona sin internet), `manifest.webmanifest` e `icons/`.
+Archivos: `index.html`, `styles.css`, `app.js` (la app), `mascot.js` (dibujo de los perritos), `db.js` (almacenamiento), `sync.js` (cuentas y sincronización), `config.js` (datos de Supabase), `vendor/supabase.js` (supabase-js), `sw.js` (funciona sin internet), `manifest.webmanifest` e `icons/`.

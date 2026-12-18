@@ -62,6 +62,20 @@ function toast(msg) {
   el.textContent = msg; el.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 1800);
 }
+// Quién está usando la app: el nombre de la cuenta, o el primer lector de Ajustes.
+const me = () => (Sync.user ? Sync.name : (readers()[0] || 'Yo'));
+// Avanza el progreso y lo anota en el registro de lectura (para las estadísticas).
+function advance(t, to) {
+  const before = t.current || 0;
+  t.current = Math.max(0, to);
+  const d = t.current - before;
+  if (d > 0) {
+    t.log = [...(t.log || []), { d: today(), n: d, by: me() }].slice(-400);
+    if (t.status === 'pendiente') t.status = 'leyendo';
+    if (t.total && t.current >= t.total && t.status === 'leyendo') { t.status = 'terminado'; return 'fin'; }
+  }
+  return d;
+}
 async function save(t) {
   t.updatedAt = today();
   if (Sync.user) t.updatedBy = Sync.name;
@@ -102,11 +116,7 @@ $('#backBtn').onclick = () => { closeSheet(); history.length > 1 ? history.back(
 $('#fab').onclick = () => go('#/nuevo');
 $('#menuBtn').onclick = openSettings;
 $('#dHome').onclick = () => { closeSheet(); location.hash ? go('') : window.scrollTo({ top: 0, behavior: 'smooth' }); };
-$('#dSearch').onclick = () => {
-  closeSheet();
-  const focus = () => { const q = $('#q'); if (q) { q.scrollIntoView({ block: 'center', behavior: 'smooth' }); q.focus(); } };
-  if (location.hash && location.hash !== '#/') { go(''); setTimeout(focus, 80); } else focus();
-};
+$('#dSearch').onclick = () => { closeSheet(); go('#/estadisticas'); };
 $('#dTheme').onclick = () => {
   const now = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   localStorage.setItem('theme', now); applyTheme(); toast(now === 'dark' ? 'Modo oscuro' : 'Modo claro');
@@ -118,7 +128,7 @@ function applyTheme() {
   const pref = localStorage.getItem('theme') || 'auto';
   const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name=theme-color]').content = dark ? '#150d19' : '#fbeff4';
+  document.querySelector('meta[name=theme-color]').content = dark ? '#141011' : '#fbf5ed';
   $('#dTheme').innerHTML = icon(dark ? 'sun' : 'moon');
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
@@ -149,7 +159,7 @@ function heroHtml() {
   const g = GREETINGS[new Date().getDate() % GREETINGS.length];
   return `<section class="home-hero">
     <h2 class="big-title">Mis Manhwas</h2><p class="hello">${hello}</p>${Sync.configured ? `<button class="sync-pill pill" id="syncPill">${syncPillHtml()}</button>` : ''}
-    <div class="mascot-row"><div class="bubble">${titles.length ? g : '¡Hola! Soy Mochi. Agrega tu primer título con el botón +'}</div>${mascot(titles.length ? 'saluda' : 'feliz', 120)}</div>${wave}</section>`;
+    <div class="mascot-row"><div class="bubble">${titles.length ? g : '¡Hola! Somos tus perritos lectores. Agrega tu primer título con el botón +'}</div>${mascot(titles.length ? 'saluda' : 'feliz', 120)}</div>${wave}</section>`;
 }
 
 // Redibuja el inicio por detrás de la hoja de ajustes sin cerrarla.
@@ -172,6 +182,7 @@ function render() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   window.scrollTo(0, 0);
   if (parts[0] === 'cuenta') return renderAccount();
+  if (parts[0] === 'estadisticas') return renderStats();
   if (parts[0] === 'nuevo') return renderForm(null);
   if (parts[0] === 'editar') return renderForm(titles.find(t => t.id === parts[1]));
   if (parts[0] === 't') {
@@ -182,64 +193,116 @@ function render() {
 }
 
 // ---------- biblioteca ----------
+const SORTS = [['recent', 'Recientes'], ['rating', 'Mejor calificados'], ['name', 'Nombre (A-Z)'], ['progress', 'Más avanzados'], ['added', 'Agregados al último']];
+const daysSince = iso => iso ? Math.floor((Date.now() - new Date(iso)) / 86400000) : 0;
+
+function remindersHtml() {
+  const reading = titles.filter(t => t.status === 'leyendo').sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const waiting = titles.filter(t => (t.status === 'leyendo' || t.status === 'pausado') && daysSince(t.updatedAt) >= 7)
+    .sort((a, b) => (a.updatedAt || '').localeCompare(b.updatedAt || '')).slice(0, 3);
+  if (!reading.length && !waiting.length) return '';
+  return `<section class="reminders">
+    ${reading.length ? `<div class="section-title"><h3>${icon('book-open')} Sigue leyendo</h3></div>
+      <div class="continue-row">${reading.slice(0, 8).map(t => `<article class="cont" data-id="${t.id}">
+        ${t.coverId ? `<img class="cont-cover" data-img="${t.coverId}" data-ph="cont-cover cover-ph" data-icon="${typeOf(t.type).icon}" alt="">` : `<div class="cont-cover cover-ph">${icon(typeOf(t.type).icon)}</div>`}
+        <div class="cont-body"><div class="cont-title">${esc(t.name)}</div>
+          <div class="muted cont-next">Toca el ${unit(t).one.toLowerCase()} ${(t.current || 0) + 1}</div>
+          <button class="plus1" data-plus="${t.id}">${icon('plus')} 1 ${unit(t).short.toLowerCase()}</button></div></article>`).join('')}</div>` : ''}
+    ${waiting.length ? `<div class="section-title mt"><h3>${icon('clock')} Te están esperando</h3></div>
+      <div class="list">${waiting.map(t => `<div class="item wait" data-id="${t.id}">
+        <div class="ch">${icon(t.status === 'pausado' ? 'circle-pause' : 'clock')}</div>
+        <div class="body"><b>${esc(t.name)}</b><div class="note">${t.status === 'pausado' ? 'En pausa' : 'Sin leer'} hace ${daysSince(t.updatedAt)} días · ibas en ${unit(t).short.toLowerCase()} ${t.current || 0}</div></div>
+        <span class="go">${icon('chevron-right')}</span></div>`).join('')}</div>` : ''}
+  </section>`;
+}
+
+function activeFilters() {
+  const f = [];
+  if (ui.status !== 'todos') f.push(['status', statusOf(ui.status).label]);
+  if (ui.type !== 'todos') f.push(['type', typeOf(ui.type).label]);
+  if (ui.reader !== 'todos') f.push(['reader', ui.reader]);
+  if (ui.genre) f.push(['genre', ui.genre]);
+  return f;
+}
+const FILTER_RESET = { status: 'todos', type: 'todos', reader: 'todos', genre: '' };
+
 function renderLibrary() {
   setHeader('', false);
   $('#dock').hidden = false;
-  const rs = readers();
   app.innerHTML = `${heroHtml()}
-    <div class="search-wrap"><input class="search" id="q" type="search" placeholder="Buscar por título, autor o género" value="${esc(ui.q)}"></div>
-    <div class="chips" id="statusChips">
-      <button class="chip ${ui.status === 'todos' ? 'on' : ''}" data-v="todos">Todos</button>
-      ${STATUSES.map(s => `<button class="chip ${ui.status === s.id ? 'on' : ''}" data-v="${s.id}">${icon(s.icon)} ${s.label}</button>`).join('')}
+    ${remindersHtml()}
+    <div class="section-title mt"><h3>${icon('library-big')} Mi biblioteca</h3></div>
+    <div class="search-row">
+      <div class="search-wrap"><input class="search" id="q" type="search" placeholder="Buscar título, autor o género" value="${esc(ui.q)}"></div>
+      <button class="filter-btn" id="filterBtn" aria-label="Filtrar y ordenar">${icon('sliders-horizontal')}<span class="fcount" id="fcount" hidden></span></button>
     </div>
-    <div class="chips" id="typeChips">
-      <button class="chip ${ui.type === 'todos' ? 'on' : ''}" data-v="todos">Todo tipo</button>
-      ${TYPES.map(s => `<button class="chip ${ui.type === s.id ? 'on' : ''}" data-v="${s.id}">${icon(s.icon)} ${s.label}</button>`).join('')}
-    </div>
-    ${rs.length ? `<div class="chips" id="readerChips">
-      <button class="chip ${ui.reader === 'todos' ? 'on' : ''}" data-v="todos">${icon('users')} Todas</button>
-      ${rs.map(r => `<button class="chip ${ui.reader === r ? 'on' : ''}" data-v="${esc(r)}">${esc(r)}</button>`).join('')}
-    </div>` : ''}
-    <div class="toolbar">
-      <span id="count"></span>
-      <div class="sorters"><select id="genre" aria-label="Género"><option value="">Todos los géneros</option>
-        ${[...new Set([...GENRES, ...titles.flatMap(t => t.genres || [])])].filter(g => titles.some(t => (t.genres || []).includes(g))).map(g => `<option ${ui.genre === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
-      <select id="sort" aria-label="Ordenar">
-        <option value="recent">Recientes</option>
-        <option value="rating">Mejor calificados</option>
-        <option value="name">Nombre (A-Z)</option>
-        <option value="progress">Más avanzados</option>
-        <option value="added">Agregados al último</option>
-      </select></div>
-    </div>
+    <div class="chips" id="activeChips"></div>
+    <div class="toolbar"><span id="count"></span><span class="muted" id="sortLabel"></span></div>
     <div id="results"></div>`;
-  $('#sort').value = ui.sort;
   $('#q').oninput = e => { ui.q = e.target.value; drawResults(); };
-  $('#genre').onchange = e => { ui.genre = e.target.value; drawResults(); };
-  $('#sort').onchange = e => { ui.sort = e.target.value; localStorage.setItem('sort', ui.sort); drawResults(); };
-  const chipGroup = (id, key) => {
-    const g = $('#' + id); if (!g) return;
-    g.onclick = e => {
-      const b = e.target.closest('.chip'); if (!b) return;
-      ui[key] = b.dataset.v;
-      g.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
-      drawResults();
-    };
+  $('#filterBtn').onclick = openFilters;
+  $('#activeChips').onclick = e => {
+    const b = e.target.closest('[data-f]'); if (!b) return;
+    ui[b.dataset.f] = FILTER_RESET[b.dataset.f]; drawResults();
   };
   hydrateImages(app.querySelector('.home-hero'));
+  const rem = app.querySelector('.reminders');
+  if (rem) {
+    hydrateImages(rem);
+    rem.onclick = async e => {
+      const plus = e.target.closest('[data-plus]');
+      if (plus) { e.stopPropagation(); return plusOne(plus.dataset.plus); }
+      const it = e.target.closest('[data-id]'); if (it) go('#/t/' + it.dataset.id);
+    };
+  }
   app.querySelector('#syncPill')?.addEventListener('click', () => Sync.user ? Sync.now() : go('#/cuenta'));
-  chipGroup('statusChips', 'status'); chipGroup('typeChips', 'type'); chipGroup('readerChips', 'reader');
   drawResults();
 }
 
+async function plusOne(id) {
+  const t = titles.find(x => x.id === id);
+  const r = advance(t, (t.current || 0) + 1);
+  await save(t);
+  toast(r === 'fin' ? '¡Terminado!' : `${unit(t).one} ${t.current}`);
+  const y = window.scrollY; renderLibrary(); window.scrollTo(0, y);
+}
+
+function openFilters() {
+  const rs = readers();
+  const genres = [...new Set([...GENRES, ...titles.flatMap(t => t.genres || [])])].filter(g => titles.some(t => (t.genres || []).includes(g)));
+  const draft = { status: ui.status, type: ui.type, reader: ui.reader, genre: ui.genre, sort: ui.sort };
+  const group = (key, opts) => `<div class="seg" data-key="${key}">${opts.map(([v, l, ic]) => `<button type="button" data-v="${esc(v)}" class="${draft[key] === v ? 'on' : ''}">${ic ? icon(ic) + ' ' : ''}${esc(l)}</button>`).join('')}</div>`;
+  const s = openSheet(`
+    <h3>Filtrar y ordenar</h3>
+    <div class="field"><label>Ordenar por</label>${group('sort', SORTS)}</div>
+    <div class="field"><label>Estado</label>${group('status', [['todos', 'Todos'], ...STATUSES.map(x => [x.id, x.label, x.icon])])}</div>
+    <div class="field"><label>Tipo</label>${group('type', [['todos', 'Todos'], ...TYPES.map(x => [x.id, x.label, x.icon])])}</div>
+    ${rs.length ? `<div class="field"><label>Quién lo lee</label>${group('reader', [['todos', 'Todas', 'users'], ...rs.map(r => [r, r])])}</div>` : ''}
+    ${genres.length ? `<div class="field"><label>Género</label>${group('genre', [['', 'Todos'], ...genres.map(g => [g, g])])}</div>` : ''}
+    <div class="row"><button class="btn" id="fclear">Limpiar</button><button class="btn primary" id="fapply"></button></div>`);
+  const count = () => titles.filter(t => matches(t, { ...ui, ...draft })).length;
+  const upd = () => { s.querySelector('#fapply').textContent = `Ver ${count()} ${count() === 1 ? 'título' : 'títulos'}`; };
+  s.querySelectorAll('.seg[data-key]').forEach(g => g.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    draft[g.dataset.key] = b.dataset.v;
+    g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); upd();
+  });
+  s.querySelector('#fclear').onclick = () => { Object.assign(ui, FILTER_RESET); closeSheet(); drawResults(); };
+  s.querySelector('#fapply').onclick = () => { Object.assign(ui, draft); localStorage.setItem('sort', ui.sort); closeSheet(); drawResults(); };
+  upd();
+}
+
+function matches(t, f) {
+  const q = (f.q || '').trim().toLowerCase();
+  return (f.status === 'todos' || t.status === f.status) &&
+    (f.type === 'todos' || t.type === f.type) &&
+    (f.reader === 'todos' || t.reader === f.reader || t.reader === 'Ambas') &&
+    (!f.genre || (t.genres || []).includes(f.genre)) &&
+    (!q || [t.name, t.author, ...(t.genres || [])].join(' ').toLowerCase().includes(q));
+}
+
 function drawResults() {
-  const q = ui.q.trim().toLowerCase();
-  let list = titles.filter(t =>
-    (ui.status === 'todos' || t.status === ui.status) &&
-    (ui.type === 'todos' || t.type === ui.type) &&
-    (ui.reader === 'todos' || t.reader === ui.reader || t.reader === 'Ambas') &&
-    (!ui.genre || (t.genres || []).includes(ui.genre)) &&
-    (!q || [t.name, t.author, ...(t.genres || [])].join(' ').toLowerCase().includes(q)));
+  let list = titles.filter(t => matches(t, ui));
   const by = {
     recent: (a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''),
     added: (a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''),
@@ -249,6 +312,11 @@ function drawResults() {
   };
   list.sort(by[ui.sort] || by.recent);
   $('#count').textContent = `${list.length} ${list.length === 1 ? 'título' : 'títulos'}`;
+  $('#sortLabel').textContent = (SORTS.find(x => x[0] === ui.sort) || SORTS[0])[1];
+  const af = activeFilters();
+  $('#fcount').hidden = !af.length; $('#fcount').textContent = af.length;
+  $('#activeChips').innerHTML = af.map(([k, l]) => `<button class="chip on" data-f="${k}">${esc(l)} ${icon('x')}</button>`).join('');
+  $('#activeChips').hidden = !af.length;
   const box = $('#results');
   if (!titles.length) {
     box.innerHTML = `<div class="empty"><p><b>Todavía no hay títulos</b></p><p>Toca el botón <b>+</b> de abajo para agregar tu primer manhwa o libro.</p></div>`;
@@ -262,20 +330,13 @@ function drawResults() {
       <span class="badge">${icon(statusOf(t.status).icon)} ${statusOf(t.status).label}</span>
       <div class="card-body">
         <div class="card-title">${esc(t.name)}</div>
-        <div class="card-meta"><span>${u.short} ${t.current || 0}${t.total ? '/' + t.total : ''}</span>
-          <button class="plus1" data-plus="${t.id}" aria-label="Sumar uno">+1</button></div>
-        <div class="card-meta">${r ? hearts(r) : '<span class="muted">Sin calificar</span>'}</div>
+        <div class="card-meta"><span>${u.short} ${t.current || 0}${t.total ? '/' + t.total : ''}</span>${r ? hearts(r) : ''}</div>
+        <button class="plus1 wide" data-plus="${t.id}" aria-label="Sumar un ${u.one.toLowerCase()}">${icon('plus')} 1 ${u.one.toLowerCase()}</button>
       </div></article>`;
   }).join('')}</div>`;
   box.onclick = async e => {
     const plus = e.target.closest('[data-plus]');
-    if (plus) {
-      e.stopPropagation();
-      const t = titles.find(x => x.id === plus.dataset.plus);
-      t.current = (t.current || 0) + 1;
-      if (t.status === 'pendiente') t.status = 'leyendo';
-      await save(t); toast(`${unit(t).one} ${t.current}`); drawResults(); return;
-    }
+    if (plus) { e.stopPropagation(); return plusOne(plus.dataset.plus); }
     const card = e.target.closest('.card');
     if (card) go('#/t/' + card.dataset.id);
   };
@@ -444,9 +505,7 @@ function renderDetail(t, tab) {
   hydrateImages(app);
   $('#edit').onclick = () => go('#/editar/' + t.id);
   const step = async d => {
-    t.current = Math.max(0, (t.current || 0) + d);
-    if (d > 0 && t.status === 'pendiente') t.status = 'leyendo';
-    if (t.total && t.current >= t.total && t.status === 'leyendo') { t.status = 'terminado'; toast('¡Terminado!'); }
+    if (advance(t, (t.current || 0) + d) === 'fin') toast('¡Terminado!');
     await save(t); renderDetail(t, tab);
   };
   $('#minus').onclick = () => step(-1);
@@ -485,9 +544,14 @@ function tabSummary(t, body) {
 }
 
 function chapterItem(t, c) {
+  const likes = c.likes || [], coms = c.comments || [];
+  const social = (likes.length || coms.length || c.by) ? `<div class="social">
+      ${c.by ? `<span class="by">${icon('user')} ${esc(c.by)}</span>` : ''}
+      ${likes.length ? `<span class="${likes.includes(me()) ? 'liked' : ''}">${icon('heart', 'fill')} ${likes.length}</span>` : ''}
+      ${coms.length ? `<span>${icon('message-circle')} ${coms.length}</span>` : ''}</div>` : '';
   return `<div class="item" data-ch="${c.id}">
     <div class="ch">${unit(t).short}<b>${esc(c.num)}</b></div>
-    <div class="body">${hearts(c.rating)}${c.moods?.length ? `<div class="moods">${c.moods.map(moodOf).filter(Boolean).map(m => `<span class="mood-tag">${icon(m.icon)} ${m.label}</span>`).join('')}</div>` : ''}
+    <div class="body">${social}${hearts(c.rating)}${c.moods?.length ? `<div class="moods">${c.moods.map(moodOf).filter(Boolean).map(m => `<span class="mood-tag">${icon(m.icon)} ${m.label}</span>`).join('')}</div>` : ''}
       ${c.note ? `<div class="note">${esc(c.note)}</div>` : ''}<div class="date">${fmtDate(c.date)}</div></div></div>`;
 }
 function bookmarkItem(t, b) {
@@ -578,7 +642,8 @@ const pickerHtml = (id, round, label) => `
 
 function chapterSheet(t, c) {
   const isNew = !c, u = unit(t);
-  c = c ? { ...c, moods: (c.moods || []).map(m => OLD_MOODS[m] || m) } : { id: uid(), num: (t.current || 0) || 1, rating: 0, moods: [], note: '', date: today() };
+  c = c ? { ...c, moods: (c.moods || []).map(m => OLD_MOODS[m] || m) } : { id: uid(), num: (t.current || 0) || 1, rating: 0, moods: [], note: '', date: today(), by: me() };
+  if (!isNew && c.by && c.by !== me()) return chapterView(t, c);
   const s = openSheet(`
     <h3>${isNew ? 'Calificar' : 'Editar'} ${u.one.toLowerCase()}</h3>
     <form id="cf">
@@ -590,7 +655,9 @@ function chapterSheet(t, c) {
       ${isNew ? `<label class="muted" style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" name="adv" checked> Actualizar "me quedé en" a este ${u.one.toLowerCase()}</label>` : ''}
       <button class="btn primary block" type="submit">Guardar</button>
       ${isNew ? '' : '<button class="btn danger block mt" type="button" id="cdel">Eliminar</button>'}
-    </form>`);
+    </form>
+    ${isNew ? '' : '<div id="social" class="mt"></div>'}`);
+  if (!isNew) drawSocial(t, c, s.querySelector('#social'));
   bindHeartsInput(s.querySelector('#crate'), v => c.rating = v, () => c.rating);
   s.querySelector('#moods').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -606,12 +673,75 @@ function chapterSheet(t, c) {
     const fd = new FormData(e.target);
     c.num = numOr(fd.get('num')); c.note = fd.get('note');
     const others = t.chapters.filter(x => x.id !== c.id);
-    const dup = others.find(x => x.num === c.num);
+    const dup = others.find(x => x.num === c.num && (x.by || '') === (c.by || ''));
     if (dup && !confirm(`Ya calificaste el ${u.one.toLowerCase()} ${c.num}. ¿Reemplazarlo?`)) return;
+    const fresh = t.chapters.find(x => x.id === c.id);
+    if (fresh) { c.likes = fresh.likes; c.comments = fresh.comments; } // no pisar reacciones nuevas
     t.chapters = [...others.filter(x => x !== dup), c];
-    if (fd.get('adv') && c.num > (t.current || 0)) t.current = c.num;
+    if (fd.get('adv') && c.num > (t.current || 0)) advance(t, c.num);
     await save(t); toast('Guardado'); render();
   };
+}
+
+// Ver la calificación de la otra lectora: corazón y comentarios.
+function chapterView(t, c) {
+  const u = unit(t);
+  const s = openSheet(`
+    <h3>${u.one} ${esc(c.num)} · calificación de ${esc(c.by)}</h3>
+    <div class="item" style="cursor:default"><div class="body">${hearts(c.rating)}
+      ${c.moods?.length ? `<div class="moods">${c.moods.map(moodOf).filter(Boolean).map(m => `<span class="mood-tag">${icon(m.icon)} ${m.label}</span>`).join('')}</div>` : ''}
+      ${c.note ? `<div class="note">${esc(c.note)}</div>` : ''}<div class="date">${fmtDate(c.date)}</div></div></div>
+    <div id="social" class="mt"></div>
+    <button class="btn block mt" id="rateMine">${icon('heart')} Calificar yo también este ${u.one.toLowerCase()}</button>`);
+  drawSocial(t, c, s.querySelector('#social'));
+  s.querySelector('#rateMine').onclick = () => {
+    const mine = t.chapters.find(x => x.num === c.num && x.by === me());
+    chapterSheet(t, mine || null);
+    if (!mine) $('#cf [name=num]').value = c.num;
+  };
+}
+
+function drawSocial(t, c, box) {
+  const T = () => titles.find(x => x.id === t.id) || t; // siempre la versión más nueva (puede llegar de la otra)
+  const ch = () => T().chapters.find(x => x.id === c.id);
+  const draw = () => {
+    const keep = box.querySelector('#comIn')?.value || '';
+    const cur = ch() || c, likes = cur.likes || [], coms = cur.comments || [];
+    const liked = likes.includes(me());
+    box.innerHTML = `
+      <div class="react-row"><button class="btn small ${liked ? 'primary' : ''}" id="likeBtn">${icon('heart', liked ? 'fill' : '')} ${liked ? 'Te gusta' : 'Me gusta'}</button>
+        <span class="muted" style="font-size:.85rem">${likes.length ? `${icon('heart', 'fill')} ${likes.map(esc).join(', ')}` : ''}</span></div>
+      <div class="field mt" style="margin-bottom:6px"><label>${icon('message-circle')} Comentarios</label></div>
+      <div class="comments">${coms.map(m => `<div class="comment ${m.by === me() ? 'mine' : ''}"><b>${esc(m.by)}</b> ${esc(m.text)}<div class="date">${fmtDate(m.date)}</div></div>`).join('') || '<p class="muted" style="font-size:.85rem;margin:0">Todavía no hay comentarios.</p>'}</div>
+      <div class="comment-form"><input id="comIn" placeholder="Escribe un comentario..." maxlength="500"><button class="btn small primary" id="comSend" aria-label="Enviar">${icon('send')}</button></div>`;
+    box.querySelector('#likeBtn').onclick = async () => {
+      const cur = ch(); if (!cur) return;
+      const l = cur.likes || [];
+      cur.likes = l.includes(me()) ? l.filter(x => x !== me()) : [...l, me()];
+      await save(T()); draw(); refreshBehindSheet();
+    };
+    const send = async () => {
+      const txt = box.querySelector('#comIn').value.trim(); const cur = ch();
+      if (!txt || !cur) return;
+      box.querySelector('#comIn').value = '';
+      cur.comments = [...(cur.comments || []), { id: uid(), by: me(), text: txt, date: today() }];
+      await save(T()); draw(); refreshBehindSheet();
+    };
+    box.querySelector('#comIn').value = keep;
+    box.querySelector('#comSend').onclick = send;
+    box.querySelector('#comIn').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); send(); } };
+  };
+  draw();
+  box._redraw = draw;
+}
+// Redibuja la pantalla de fondo sin cerrar la hoja abierta.
+function refreshBehindSheet() {
+  const body = $('#tabBody'); if (!body) return;
+  const parts = location.hash.replace(/^#\/?/, '').split('/');
+  const t = titles.find(x => x.id === parts[1]); if (!t) return;
+  const tab = parts[2] || 'resumen';
+  ({ resumen: tabSummary, caps: tabChapters, marcadores: tabBookmarks, personajes: tabCharacters }[tab] || tabSummary)(t, body);
+  hydrateImages(body);
 }
 
 function bookmarkSheet(t, b) {
@@ -644,7 +774,7 @@ function bookmarkSheet(t, b) {
     b.imageId = await pic.commit();
     if (isNew) b.date = today();
     t.bookmarks = [...t.bookmarks.filter(x => x.id !== b.id), b];
-    if (fd.get('adv') && b.chapter !== '') t.current = b.chapter;
+    if (fd.get('adv') && b.chapter !== '') advance(t, b.chapter);
     await save(t); toast('Marcador guardado'); render();
   };
 }
@@ -681,6 +811,79 @@ function characterSheet(t, c) {
   };
 }
 
+// ---------- estadísticas ----------
+function renderStats() {
+  setHeader('Estadísticas', true);
+  $('#dock').hidden = false;
+  const now = new Date(), month = now.toISOString().slice(0, 7);
+  const logs = titles.flatMap(t => (t.log || []).map(l => ({ ...l, t })));
+  const monthLogs = logs.filter(l => l.d.slice(0, 7) === month);
+  const sum = arr => arr.reduce((a, l) => a + l.n, 0);
+  const chaptersMonth = sum(monthLogs);
+  const done = titles.filter(t => t.status === 'terminado').length;
+  const reading = titles.filter(t => t.status === 'leyendo').length;
+  const rated = titles.map(t => t.rating || avgChapters(t)).filter(Boolean);
+  const avg = rated.length ? rated.reduce((a, b) => a + b, 0) / rated.length : 0;
+
+  // Por persona: quien leyó (registro), quien agregó, quien calificó.
+  const people = [...new Set([...logs.map(l => l.by), ...titles.map(t => t.addedBy), ...titles.flatMap(t => (t.chapters || []).map(c => c.by))].filter(Boolean))].slice(0, 4);
+  const per = people.map(name => {
+    const mine = titles.flatMap(t => (t.chapters || []).filter(c => c.by === name));
+    return {
+      name,
+      month: sum(monthLogs.filter(l => l.by === name)),
+      total: sum(logs.filter(l => l.by === name)),
+      added: titles.filter(t => t.addedBy === name).length,
+      ratings: mine.length,
+      avg: mine.length ? mine.reduce((a, c) => a + (c.rating || 0), 0) / mine.length : 0,
+      hearts: titles.flatMap(t => (t.chapters || []).filter(c => c.by === name)).reduce((a, c) => a + (c.likes || []).length, 0),
+    };
+  });
+
+  // Géneros favoritos: cuántos títulos tiene cada género.
+  const gcount = {};
+  titles.forEach(t => (t.genres || []).forEach(g => gcount[g] = (gcount[g] || 0) + 1));
+  const topG = Object.entries(gcount).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const gmax = topG[0]?.[1] || 1;
+
+  // Capítulos por semana (últimas 8 semanas).
+  const weeks = [...Array(8)].map((_, i) => {
+    const end = new Date(now); end.setHours(23, 59, 59, 999); end.setDate(end.getDate() - 7 * (7 - i));
+    const start = new Date(end); start.setDate(start.getDate() - 6); start.setHours(0, 0, 0, 0);
+    return { start, end, n: sum(logs.filter(l => { const d = new Date(l.d); return d >= start && d <= end; })) };
+  });
+  const wmax = Math.max(1, ...weeks.map(w => w.n));
+  const fmtShort = d => d.toLocaleDateString('es', { day: 'numeric', month: 'short' });
+
+  const bubble = chaptersMonth
+    ? `¡Este mes ${people.length > 1 ? 'leyeron' : 'leíste'} ${chaptersMonth} ${chaptersMonth === 1 ? 'capítulo' : 'capítulos'}!`
+    : titles.length ? 'Este mes todavía no hay capítulos. ¿Leemos uno?' : 'Agrega títulos y aquí verás tus números.';
+  const row = (label, key, fmt = v => v) => `<tr><th scope="row">${label}</th>${per.map(p => `<td>${fmt(p[key])}</td>`).join('')}</tr>`;
+  app.innerHTML = `
+    <section class="home-hero"><div class="mascot-row"><div class="bubble">${bubble}</div>${mascot(chaptersMonth ? 'lee' : 'duerme', 110)}</div></section>
+    <div class="stats stats4">
+      <div class="stat"><b>${chaptersMonth}</b><span>capítulos este mes</span></div>
+      <div class="stat"><b>${reading}</b><span>leyendo ahora</span></div>
+      <div class="stat"><b>${done}</b><span>terminados</span></div>
+      <div class="stat"><b>${avg ? avg.toFixed(1) : '–'}</b><span>calificación promedio</span></div>
+    </div>
+    ${per.length ? `<div class="glass-card mt"><div class="section-title"><h3>${icon('users')} ${per.length > 1 ? 'Entre las dos' : 'Tus números'}</h3></div>
+      <table class="vs"><thead><tr><th></th>${per.map(p => `<th scope="col">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>
+        ${row('Capítulos este mes', 'month')}${row('Capítulos en total', 'total')}${row('Títulos agregados', 'added')}
+        ${row('Capítulos calificados', 'ratings')}${row('Corazones que da', 'avg', v => v ? v.toFixed(1) : '–')}${row('Me gusta recibidos', 'hearts')}
+      </tbody></table></div>` : ''}
+    <div class="glass-card mt"><div class="section-title"><h3>${icon('chart-column')} Capítulos por semana</h3></div>
+      <div class="weeks" role="img" aria-label="Capítulos leídos por semana en las últimas 8 semanas">
+        ${weeks.map((w, i) => `<div class="wk" title="${fmtShort(w.start)} – ${fmtShort(w.end)}: ${w.n} ${w.n === 1 ? 'capítulo' : 'capítulos'}">
+          <span class="wv">${w.n === wmax && w.n ? w.n : ''}</span><i style="height:${Math.max(w.n ? 6 : 2, w.n / wmax * 100)}%"></i><span class="wl">${i === 7 ? 'Esta' : fmtShort(w.start).split(' ')[0]}</span></div>`).join('')}
+      </div>
+      <table class="sr-only"><tr><th>Semana</th><th>Capítulos</th></tr>${weeks.map(w => `<tr><td>${fmtShort(w.start)}</td><td>${w.n}</td></tr>`).join('')}</table>
+    </div>
+    ${topG.length ? `<div class="glass-card mt"><div class="section-title"><h3>${icon('heart')} Géneros favoritos</h3></div>
+      <div class="hbars">${topG.map(([g, n]) => `<div class="hb" title="${esc(g)}: ${n} ${n === 1 ? 'título' : 'títulos'}"><span class="hl">${esc(g)}</span><span class="ht"><i style="width:${n / gmax * 100}%"></i></span><span class="hn">${n}</span></div>`).join('')}</div></div>` : ''}
+    <p class="muted" style="font-size:.78rem;text-align:center;margin-top:14px">Los capítulos se cuentan desde que se usa el botón +1 o se avanza el "me quedé en".</p>`;
+}
+
 // ---------- cuenta compartida ----------
 async function reloadTitles() {
   titles = (await DB.allTitles()).map(t => ({ chapters: [], bookmarks: [], characters: [], genres: [], ...t }));
@@ -688,7 +891,7 @@ async function reloadTitles() {
 window.addEventListener('sync-changed', async () => {
   await reloadTitles();
   const editing = !$('#sheet').hidden || /^#\/(nuevo|editar|cuenta)/.test(location.hash);
-  if (editing) return;
+  if (editing) { if (!$('#sheet').hidden) { refreshBehindSheet(); $('#social')?._redraw?.(); } return; }
   const y = window.scrollY; render(); window.scrollTo(0, y);
 });
 const SYNC_TEXT = {
@@ -775,7 +978,7 @@ function openSettings() {
     <div class="field"><label>Tema</label><div class="seg" id="themeSeg">
       ${[['light', 'sun', 'Claro'], ['dark', 'moon', 'Oscuro'], ['auto', 'smartphone', 'Como el celular']].map(([v, ic, l]) => `<button type="button" data-v="${v}" class="${theme === v ? 'on' : ''}">${icon(ic)} ${l}</button>`).join('')}</div></div>
     <div class="field"><label>Decoración de inicio</label><div class="seg" id="decorSeg">
-      <button type="button" data-v="mascota" class="${decor() === 'mascota' ? 'on' : ''}">${icon('sparkles')} Mochi, la mascota</button>
+      <button type="button" data-v="mascota" class="${decor() === 'mascota' ? 'on' : ''}">${icon('heart')} Los perritos</button>
       <button type="button" data-v="collage" class="${decor() === 'collage' ? 'on' : ''}">${icon('image')} Collage de mi protagonista</button></div></div>
     <div id="collageBox" ${decor() === 'collage' ? '' : 'hidden'}>
       <p class="muted" style="font-size:.85rem;margin:0 0 8px">Elige hasta 6 imágenes de tu galería. La primera también se usa como fondo difuminado.</p>
@@ -880,7 +1083,7 @@ async function importBackup(file) {
 // ---------- inicio ----------
 (async () => {
   $('#backBtn').innerHTML = icon('chevron-left');
-  $('#dHome').innerHTML = icon('house'); $('#dSearch').innerHTML = icon('search');
+  $('#dHome').innerHTML = icon('house'); $('#dSearch').innerHTML = icon('chart-column'); $('#dSearch').setAttribute('aria-label', 'Estadísticas');
   $('#fab').innerHTML = icon('plus'); $('#menuBtn').innerHTML = icon('settings');
   applyTheme(); applyBackground();
   await reloadTitles();
