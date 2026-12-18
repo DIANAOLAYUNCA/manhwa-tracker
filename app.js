@@ -1,4 +1,4 @@
-// Mis Manhwas: app para calificar, ordenar y seguir manhwas, mangas y libros.
+// Mis Historias: app para calificar, ordenar y seguir manhwas, libros, series y películas.
 'use strict';
 
 const TYPES = [
@@ -8,6 +8,8 @@ const TYPES = [
   { id: 'webtoon', label: 'Webtoon', icon: 'smartphone' },
   { id: 'libro', label: 'Libro', icon: 'book' },
   { id: 'novela', label: 'Novela ligera', icon: 'library-big' },
+  { id: 'serie', label: 'Serie', icon: 'tv' },
+  { id: 'pelicula', label: 'Película', icon: 'clapperboard' },
 ];
 const STATUSES = [
   { id: 'leyendo', label: 'Leyendo', icon: 'book-open' },
@@ -31,6 +33,19 @@ const OLD_MOODS = { '😍': 'amor', '😭': 'llore', '🔥': 'epico', '😂': 'r
 const moodOf = m => MOODS.find(x => x.id === (OLD_MOODS[m] || m));
 const GENRES = ['Romance', 'Fantasía', 'Acción', 'Aventura', 'Comedia', 'Drama', 'Romance histórico', 'Villana', 'Reencarnación', 'Regresión', 'Isekai', 'Realeza', 'Escolar', 'Oficina', 'Slice of life', 'Misterio', 'Suspenso', 'Psicológico', 'Terror', 'Sobrenatural', 'Artes marciales', 'Murim', 'Sistema / Juego', 'Ciencia ficción', 'Deportes', 'Música', 'BL', 'GL', 'Josei', 'Shoujo', 'Shounen', 'Seinen'];
 const BOOK_TYPES = ['libro', 'novela'];
+const WATCH_TYPES = ['serie', 'pelicula'];
+const isWatch = t => WATCH_TYPES.includes(t?.type);
+const isMovie = t => t?.type === 'pelicula';
+// Secciones del inicio: cada una agrupa varios tipos.
+const SECTIONS = [
+  { id: 'todo', label: 'Todo', icon: 'layout-grid' },
+  { id: 'manhwas', label: 'Manhwas', icon: 'panels-top-left', types: ['manhwa', 'manga', 'manhua', 'webtoon'], def: 'manhwa' },
+  { id: 'libros', label: 'Libros', icon: 'book', types: BOOK_TYPES, def: 'libro' },
+  { id: 'series', label: 'Series', icon: 'tv', types: ['serie'], def: 'serie' },
+  { id: 'peliculas', label: 'Películas', icon: 'clapperboard', types: ['pelicula'], def: 'pelicula' },
+];
+const secOf = t => (SECTIONS.find(x => x.types?.includes(t.type)) || SECTIONS[1]).id;
+const defaultUnit = type => BOOK_TYPES.includes(type) ? 'pag' : type === 'serie' ? 'ep' : type === 'pelicula' ? 'peli' : 'cap';
 // Días en que sale capítulo nuevo (0 = domingo, como Date.getDay()).
 const DAYS = [[1, 'Lun'], [2, 'Mar'], [3, 'Mié'], [4, 'Jue'], [5, 'Vie'], [6, 'Sáb'], [0, 'Dom']];
 const DAY_NAMES = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
@@ -38,16 +53,26 @@ const DAY_NAMES = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viern
 const $ = sel => document.querySelector(sel);
 const app = $('#app');
 let titles = [];
-const ui = { q: '', status: 'todos', type: 'todos', reader: 'todos', genre: '', emi: 'todos', lista: '', sort: localStorage.getItem('sort') || 'recent' };
+const ui = { sec: localStorage.getItem('sec') || 'todo', q: '', status: 'todos', type: 'todos', reader: 'todos', genre: '', emi: 'todos', lista: '', sort: localStorage.getItem('sort') || 'recent' };
 
 // ---------- utilidades ----------
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const typeOf = id => TYPES.find(t => t.id === id) || TYPES[0];
-const statusOf = id => STATUSES.find(s => s.id === id) || STATUSES[0];
+// Con series y películas el estado se dice distinto ("Viendo", "Vista").
+const statusOf = (id, t) => {
+  const s = STATUSES.find(x => x.id === id) || STATUSES[0];
+  if (s.id === 'leyendo' && isWatch(t)) return { ...s, label: 'Viendo', icon: 'tv' };
+  if (s.id === 'terminado' && isMovie(t)) return { ...s, label: 'Vista' };
+  if (s.id === 'terminado' && t?.type === 'serie') return { ...s, label: 'Terminada' };
+  return s;
+};
 const today = () => new Date().toISOString();
 const fmtDate = iso => iso ? new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-const unit = t => t.unit === 'pag' ? { one: 'Página', short: 'Pág.', many: 'páginas' } : { one: 'Capítulo', short: 'Cap.', many: 'capítulos' };
+const unit = t => isMovie(t) ? { one: 'Película', short: 'Peli', many: 'películas' }
+  : t.unit === 'pag' ? { one: 'Página', short: 'Pág.', many: 'páginas' }
+  : t.unit === 'ep' ? { one: 'Episodio', short: 'Ep.', many: 'episodios' }
+  : { one: 'Capítulo', short: 'Cap.', many: 'capítulos' };
 // Quienes leen: salen solos de las cuentas (cada una al entrar deja su nombre).
 const readers = () => Sync.user ? [...new Set([Sync.name, ...Sync.people])].filter(Boolean) : JSON.parse(localStorage.getItem('readers') || '["Yo"]');
 const numOr = (v, d = 0) => { const n = parseFloat(v); return isNaN(n) ? d : n; };
@@ -203,11 +228,6 @@ $('#dTheme').onclick = () => {
 window.addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', window.scrollY > 10), { passive: true });
 
 // ---------- tema y decoración ----------
-// Letra de los títulos grandes (Pacifico, Sarina o Shrikhand; Open Sans si se quiere sencilla).
-const FONTS = [['Pacifico', 'Pacifico'], ['Sarina', 'Sarina'], ['Shrikhand', 'Shrikhand'], ['Open Sans', 'Sencilla']];
-const titleFont = () => localStorage.getItem('titleFont') || 'Pacifico';
-function applyFont() { document.documentElement.style.setProperty('--font-display', `"${titleFont()}", "Open Sans", cursive`); }
-applyFont();
 function applyTheme() {
   const pref = localStorage.getItem('theme') || 'auto';
   const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -228,21 +248,21 @@ async function applyBackground() {
   const d = document.createElement('div'); d.className = 'photo'; d.style.backgroundImage = `url("${url}")`;
   layer.appendChild(d);
 }
-const GREETINGS = ['¿Qué leemos hoy?', '¡Un capítulo más no hace daño!', 'Tus historias te esperan', '¿Quién te hizo llorar hoy?', '¡No olvides tu marcador!'];
+const GREETINGS = ['¿Qué leemos o vemos hoy?', '¡Un capítulo más no hace daño!', '¿Maratón de series?', 'Tus historias te esperan', '¿Quién te hizo llorar hoy?', '¡No olvides tu marcador!'];
 function heroHtml() {
   const reading = titles.filter(t => prog(t).status === 'leyendo').length;
-  const hello = titles.length ? `${reading ? `Estás leyendo ${reading} ${reading === 1 ? 'historia' : 'historias'}` : 'Elige qué leer'}` : '¡Bienvenida!';
+  const hello = titles.length ? `${reading ? `Tienes ${reading} ${reading === 1 ? 'historia' : 'historias'} en curso` : 'Elige qué leer o ver'}` : '¡Bienvenida!';
   const ids = collageIds().slice(0, 6);
   const wave = '<svg class="wave-line" viewBox="0 0 300 22" preserveAspectRatio="none"><path d="M0 11 Q 18.75 0 37.5 11 T 75 11 T 112.5 11 T 150 11 T 187.5 11 T 225 11 T 262.5 11 T 300 11" fill="none" stroke-width="2"/></svg>';
   if (decor() === 'collage' && ids.length) {
     return `<section class="home-hero">
-      <h2 class="big-title">Mis Manhwas</h2><p class="hello">${hello}</p>${Sync.configured ? `<button class="sync-pill pill" id="syncPill">${syncPillHtml()}</button>` : ''}
+      <h2 class="big-title">Mis Historias</h2><p class="hello">${hello}</p>${Sync.configured ? `<button class="sync-pill pill" id="syncPill">${syncPillHtml()}</button>` : ''}
       <div class="collage n${ids.length}">${ids.map(id => `<img class="ph" data-img="${id}" data-ph="ph cover-ph" data-icon="image" alt="">`).join('')}
         <div class="mini-mascot">${mascot('saluda', 64)}</div></div>${wave}</section>`;
   }
   const g = GREETINGS[new Date().getDate() % GREETINGS.length];
   return `<section class="home-hero">
-    <h2 class="big-title">Mis Manhwas</h2><p class="hello">${hello}</p>${Sync.configured ? `<button class="sync-pill pill" id="syncPill">${syncPillHtml()}</button>` : ''}
+    <h2 class="big-title">Mis Historias</h2><p class="hello">${hello}</p>${Sync.configured ? `<button class="sync-pill pill" id="syncPill">${syncPillHtml()}</button>` : ''}
     <div class="mascot-row"><div class="bubble">${titles.length ? g : '¡Hola! Somos tus perritos lectores. Agrega tu primer título con el botón +'}</div>${mascot(titles.length ? 'saluda' : 'feliz', 120)}</div>${wave}</section>`;
 }
 
@@ -298,18 +318,18 @@ function remindersHtml() {
     ${fresh.length ? `<div class="section-title ${recos.length ? 'mt' : ''}"><h3>${icon('calendar-days')} Hoy se actualizan</h3></div>
       <div class="list fresh">${fresh.map(t => `<div class="item" data-id="${t.id}">
         <div class="ch">${icon('bell-ring')}</div>
-        <div class="body"><b>${esc(t.name)}</b><div class="note">Capítulo nuevo hoy · vas en ${unit(t).short.toLowerCase()} ${prog(t).current || 0}</div></div>
+        <div class="body"><b>${esc(t.name)}</b><div class="note">${unit(t).one} nuevo hoy · vas en ${unit(t).short.toLowerCase()} ${prog(t).current || 0}</div></div>
         <span class="go">${icon('chevron-right')}</span></div>`).join('')}</div>` : ''}
-    ${reading.length ? `<div class="section-title ${fresh.length || recos.length ? 'mt' : ''}"><h3>${icon('book-open')} Sigue leyendo</h3></div>
+    ${reading.length ? `<div class="section-title ${fresh.length || recos.length ? 'mt' : ''}"><h3>${icon('book-open')} Sigue donde ibas</h3></div>
       <div class="continue-row">${reading.slice(0, 8).map(t => `<article class="cont" data-id="${t.id}">
         ${t.coverId ? `<img class="cont-cover" data-img="${t.coverId}" data-ph="cont-cover cover-ph" data-icon="${typeOf(t.type).icon}" alt="">` : `<div class="cont-cover cover-ph">${icon(typeOf(t.type).icon)}</div>`}
         <div class="cont-body"><div class="cont-title">${esc(t.name)}</div>
-          <div class="muted cont-next">Toca el ${unit(t).one.toLowerCase()} ${(prog(t).current || 0) + 1}</div>
-          <button class="plus1" data-plus="${t.id}">${icon('plus')} 1 ${unit(t).short.toLowerCase()}</button></div></article>`).join('')}</div>` : ''}
+          <div class="muted cont-next">${isMovie(t) ? 'Por ver' : `Toca el ${unit(t).one.toLowerCase()} ${(prog(t).current || 0) + 1}`}</div>
+          <button class="plus1" data-plus="${t.id}">${isMovie(t) ? `${icon('eye')} Ya la vi` : `${icon('plus')} 1 ${unit(t).short.toLowerCase()}`}</button></div></article>`).join('')}</div>` : ''}
     ${waiting.length ? `<div class="section-title mt"><h3>${icon('clock')} Te están esperando</h3></div>
       <div class="list">${waiting.map(t => `<div class="item wait" data-id="${t.id}">
         <div class="ch">${icon(prog(t).status === 'pausado' ? 'circle-pause' : 'clock')}</div>
-        <div class="body"><b>${esc(t.name)}</b><div class="note">${prog(t).status === 'pausado' ? 'En pausa' : 'Sin leer'} hace ${daysSince(pAt(t))} días · ibas en ${unit(t).short.toLowerCase()} ${prog(t).current || 0}</div></div>
+        <div class="body"><b>${esc(t.name)}</b><div class="note">${prog(t).status === 'pausado' ? 'En pausa' : isWatch(t) ? 'Sin ver' : 'Sin leer'} hace ${daysSince(pAt(t))} días${isMovie(t) ? '' : ` · ibas en ${unit(t).short.toLowerCase()} ${prog(t).current || 0}`}</div></div>
         <span class="go">${icon('chevron-right')}</span></div>`).join('')}</div>` : ''}
   </section>`;
 }
@@ -332,6 +352,7 @@ function renderLibrary() {
   app.innerHTML = `${heroHtml()}
     ${remindersHtml()}
     <div class="section-title mt"><h3>${icon('library-big')} Mi biblioteca</h3></div>
+    <div class="sec-row" id="secRow">${SECTIONS.map(x => `<button class="sec ${ui.sec === x.id ? 'on' : ''}" data-s="${x.id}">${icon(x.icon)}<span>${x.label}</span></button>`).join('')}</div>
     <div class="search-row">
       <div class="search-wrap"><input class="search" id="q" type="search" placeholder="Buscar título, autor o género" value="${esc(ui.q)}"></div>
       <button class="filter-btn" id="filterBtn" aria-label="Filtrar y ordenar">${icon('sliders-horizontal')}<span class="fcount" id="fcount" hidden></span></button>
@@ -341,6 +362,13 @@ function renderLibrary() {
     <div class="toolbar"><span id="count"></span><span class="muted" id="sortLabel"></span></div>
     <div id="results"></div>`;
   $('#q').oninput = e => { ui.q = e.target.value; drawResults(); };
+  $('#secRow').onclick = e => {
+    const b = e.target.closest('[data-s]'); if (!b) return;
+    ui.sec = b.dataset.s; localStorage.setItem('sec', ui.sec);
+    if (ui.type !== 'todos' && ui.sec !== 'todo' && secOf({ type: ui.type }) !== ui.sec) ui.type = 'todos';
+    app.querySelectorAll('#secRow .sec').forEach(x => x.classList.toggle('on', x === b)); drawResults();
+  };
+  { const r = $('#secRow'), on = r.querySelector('.on'); if (on) r.scrollLeft = on.offsetLeft - (r.clientWidth - on.offsetWidth) / 2; }
   $('#filterBtn').onclick = openFilters;
   app.querySelector('#listRow')?.addEventListener('click', e => {
     const b = e.target.closest('[data-l]'); if (!b) return;
@@ -375,24 +403,25 @@ async function plusOne(id) {
   const t = titles.find(x => x.id === id);
   if (atEnd(t)) return toast(`Ya vas en el último ${unit(t).one.toLowerCase()}`);
   const r = advance(t, (prog(t).current || 0) + 1);
+  if (isMovie(t)) setProg(t, { status: 'terminado' });
   await save(t);
-  toast(r === 'fin' ? '¡Terminado!' : `${unit(t).one} ${prog(t).current}`);
+  toast(isMovie(t) ? 'Marcada como vista' : r === 'fin' ? '¡Terminado!' : `${unit(t).one} ${prog(t).current}`);
   const y = window.scrollY; renderLibrary(); window.scrollTo(0, y);
 }
 
 function openFilters() {
   const rs = readers();
   const genres = [...new Set([...GENRES, ...titles.flatMap(t => t.genres || [])])].filter(g => titles.some(t => (t.genres || []).includes(g)));
-  const draft = { status: ui.status, type: ui.type, reader: ui.reader, genre: ui.genre, emi: ui.emi, lista: ui.lista, sort: ui.sort };
+  const draft = { sec: ui.sec, status: ui.status, type: ui.type, reader: ui.reader, genre: ui.genre, emi: ui.emi, lista: ui.lista, sort: ui.sort };
   const group = (key, opts) => `<div class="seg" data-key="${key}">${opts.map(([v, l, ic]) => `<button type="button" data-v="${esc(v)}" class="${draft[key] === v ? 'on' : ''}">${ic ? icon(ic) + ' ' : ''}${esc(l)}</button>`).join('')}</div>`;
   const s = openSheet(`
     <h3>Filtrar y ordenar</h3>
     <div class="field"><label>Ordenar por</label>${group('sort', SORTS)}</div>
-    <div class="field"><label>Estado</label>${group('status', [['todos', 'Todos'], ...STATUSES.map(x => [x.id, x.label, x.icon])])}</div>
+    <div class="field"><label>Estado</label>${group('status', [['todos', 'Todos'], ...STATUSES.map(x => [x.id, x.id === 'leyendo' ? 'Leyendo o viendo' : x.label, x.icon])])}</div>
     ${allLists().length ? `<div class="field"><label>Lista</label>${group('lista', [['', 'Todas'], ...allLists().map(l => [l, l, 'list'])])}</div>` : ''}
     <div class="field"><label>Publicación</label>${group('emi', [['todos', 'Todos'], ['emision', 'En emisión', 'radio'], ['completo', 'Completos', 'flag']])}</div>
-    <div class="field"><label>Tipo</label>${group('type', [['todos', 'Todos'], ...TYPES.map(x => [x.id, x.label, x.icon])])}</div>
-    ${rs.length ? `<div class="field"><label>Quién lo lee</label>${group('reader', [['todos', 'Todas', 'users'], ...rs.map(r => [r, r])])}</div>` : ''}
+    <div class="field"><label>Tipo</label>${group('type', [['todos', 'Todos'], ...TYPES.filter(x => ui.sec === 'todo' || secOf({ type: x.id }) === ui.sec).map(x => [x.id, x.label, x.icon])])}</div>
+    ${rs.length ? `<div class="field"><label>De quién es</label>${group('reader', [['todos', 'Todas', 'users'], ...rs.map(r => [r, r])])}</div>` : ''}
     ${genres.length ? `<div class="field"><label>Género</label>${group('genre', [['', 'Todos'], ...genres.map(g => [g, g])])}</div>` : ''}
     <div class="row"><button class="btn" id="fclear">Limpiar</button><button class="btn primary" id="fapply"></button></div>`);
   const count = () => titles.filter(t => matches(t, { ...ui, ...draft })).length;
@@ -409,7 +438,8 @@ function openFilters() {
 
 function matches(t, f) {
   const q = (f.q || '').trim().toLowerCase();
-  return (f.status === 'todos' || prog(t).status === f.status) &&
+  return (!f.sec || f.sec === 'todo' || secOf(t) === f.sec) &&
+    (f.status === 'todos' || prog(t).status === f.status) &&
     (f.type === 'todos' || t.type === f.type) &&
     (!f.emi || f.emi === 'todos' || (f.emi === 'emision') === !!t.emision) &&
     (f.reader === 'todos' || t.reader === f.reader || t.reader === 'Ambas') &&
@@ -438,19 +468,23 @@ function drawResults() {
   $('#activeChips').hidden = !af.length;
   const box = $('#results');
   if (!titles.length) {
-    box.innerHTML = `<div class="empty"><p><b>Todavía no hay títulos</b></p><p>Toca el botón <b>+</b> de abajo para agregar tu primer manhwa o libro.</p></div>`;
+    box.innerHTML = `<div class="empty"><p><b>Todavía no hay títulos</b></p><p>Toca el botón <b>+</b> de abajo para agregar tu primer manhwa, libro, serie o película.</p></div>`;
     return;
   }
-  if (!list.length) { box.innerHTML = `<div class="empty">${mascot('wow', 90)}<p>No encontré nada con esos filtros.</p></div>`; return; }
+  if (!list.length) {
+    const sc = SECTIONS.find(x => x.id === ui.sec);
+    const onlySec = ui.sec !== 'todo' && !titles.some(t => secOf(t) === ui.sec);
+    box.innerHTML = `<div class="empty">${mascot('wow', 90)}<p>${onlySec ? `Todavía no tienes ${sc.label.toLowerCase()}. Toca el <b>+</b> para agregar.` : 'No encontré nada con esos filtros.'}</p></div>`; return;
+  }
   box.innerHTML = `<div class="grid">${list.map(t => {
     const u = unit(t), p = prog(t), r = p.rating || avgChapters(t);
     return `<article class="card" data-id="${t.id}">
       ${coverHtml(t)}
-      <span class="badge">${icon(statusOf(p.status).icon)} ${statusOf(p.status).label}</span>${pref(t).pin ? `<span class="pin-badge" title="Fijado">${icon('pin')}</span>` : ''}
+      <span class="badge">${icon(statusOf(p.status, t).icon)} ${statusOf(p.status, t).label}</span>${pref(t).pin ? `<span class="pin-badge" title="Fijado">${icon('pin')}</span>` : ''}
       <div class="card-body">
         <div class="card-title">${esc(t.name)}</div>
-        <div class="card-meta"><span>${u.short} ${p.current || 0}${t.total ? '/' + t.total : ''}${t.emision ? ` <span class="emi" title="En emisión">${icon('radio')}</span>` : ''}</span>${r ? hearts(r) : ''}</div>
-        ${atEnd(t) ? `<div class="plus1 wide done">${icon('circle-check')} Completo</div>` : `<button class="plus1 wide" data-plus="${t.id}" aria-label="Sumar un ${u.one.toLowerCase()}">${icon('plus')} 1 ${u.one.toLowerCase()}</button>`}
+        <div class="card-meta"><span>${isMovie(t) ? (atEnd(t) ? '' : 'Por ver') : `${u.short} ${p.current || 0}${t.total ? '/' + t.total : ''}`}${t.emision ? ` <span class="emi" title="En emisión">${icon('radio')}</span>` : ''}</span>${r ? hearts(r) : ''}</div>
+        ${atEnd(t) ? `<div class="plus1 wide done">${icon('circle-check')} ${isMovie(t) ? 'Vista' : 'Completo'}</div>` : isMovie(t) ? `<button class="plus1 wide" data-plus="${t.id}">${icon('eye')} Ya la vi</button>` : `<button class="plus1 wide" data-plus="${t.id}" aria-label="Sumar un ${u.one.toLowerCase()}">${icon('plus')} 1 ${u.one.toLowerCase()}</button>`}
       </div></article>`;
   }).join('')}</div>`;
   box.onclick = async e => {
@@ -480,7 +514,8 @@ function drawResults() {
 // ---------- formulario de título ----------
 function renderForm(t) {
   const isNew = !t;
-  t = t ? structuredClone(t) : { id: uid(), type: 'manhwa', name: '', author: '', genres: [], total: '', emision: true, unit: 'cap', link: '', notes: '', reader: '', chapters: [], bookmarks: [], characters: [], createdAt: today(), addedBy: Sync.user ? Sync.name : '' };
+  const defType = SECTIONS.find(x => x.id === ui.sec)?.def || 'manhwa';
+  t = t ? structuredClone(t) : { id: uid(), type: defType, name: '', author: '', genres: [], total: defType === 'pelicula' ? 1 : '', emision: !['libro', 'pelicula'].includes(defType), unit: defaultUnit(defType), link: '', notes: '', reader: '', chapters: [], bookmarks: [], characters: [], createdAt: today(), addedBy: Sync.user ? Sync.name : '' };
   // Estado, "voy en" y calificación son solo tuyos; lo demás lo comparten.
   const p = isNew ? { current: 0, status: 'leyendo', rating: 0 } : { ...prog(t) };
   setHeader(isNew ? 'Nuevo título' : 'Editar título', true);
@@ -502,30 +537,28 @@ function renderForm(t) {
         <button type="button" class="btn small" id="lookup" style="flex:none">${icon('search')} Buscar datos</button></div></div>
       <div class="field"><label>Tipo</label><div class="seg" id="typeSeg">
         ${TYPES.map(x => `<button type="button" data-v="${x.id}" class="${t.type === x.id ? 'on' : ''}">${icon(x.icon)} ${x.label}</button>`).join('')}</div></div>
-      <div class="field"><label>Mi estado</label><div class="seg" id="statusSeg">
-        ${STATUSES.map(x => `<button type="button" data-v="${x.id}" class="${p.status === x.id ? 'on' : ''}">${icon(x.icon)} ${x.label}</button>`).join('')}</div></div>
-      ${rs.length ? `<div class="field"><label>¿Quién lo lee?</label><div class="seg" id="readerSeg">
+      <div class="field"><label>Mi estado</label><div class="seg" id="statusSeg"></div></div>
+      ${rs.length ? `<div class="field"><label id="whoLbl">¿Quién lo lee?</label><div class="seg" id="readerSeg">
         ${[...rs, 'Ambas'].map(x => `<button type="button" data-v="${esc(x)}" class="${t.reader === x ? 'on' : ''}">${esc(x)}</button>`).join('')}</div></div>` : ''}
       <div class="field"><label>Autor/a</label><input name="author" value="${esc(t.author)}"></div>
       <div class="field"><label>Géneros</label><div class="seg genre-pick" id="genreSeg"></div>
         <div class="row mt" style="gap:8px"><input id="newGenre" placeholder="Otro género..." style="flex:3"><button type="button" class="btn small" id="addGenre" style="flex:1">${icon('plus')} Agregar</button></div></div>
       <div class="field"><label>${icon('list')} Listas</label><div class="seg genre-pick" id="listSeg"></div>
         <div class="row mt" style="gap:8px"><input id="newList" placeholder="Nueva lista, ej. Para vacaciones" style="flex:3"><button type="button" class="btn small" id="addList" style="flex:1">${icon('plus')} Crear</button></div></div>
-      <div class="field"><label>Llevar la cuenta por</label><div class="seg" id="unitSeg">
-        <button type="button" data-v="cap" class="${t.unit !== 'pag' ? 'on' : ''}">Capítulos</button>
-        <button type="button" data-v="pag" class="${t.unit === 'pag' ? 'on' : ''}">Páginas</button></div></div>
-      <div class="field"><label>Publicación</label><div class="seg" id="emiSeg">
+      <div class="field" id="unitField"><label>Llevar la cuenta por</label><div class="seg" id="unitSeg">
+        ${[['cap', 'Capítulos'], ['pag', 'Páginas'], ['ep', 'Episodios']].map(([v, l]) => `<button type="button" data-v="${v}" class="${(t.unit || 'cap') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="field" id="emiField"><label>Publicación</label><div class="seg" id="emiSeg">
         <button type="button" data-v="1" class="${t.emision ? 'on' : ''}">${icon('radio')} En emisión</button>
         <button type="button" data-v="0" class="${t.emision ? '' : 'on'}">${icon('flag')} Completo</button></div></div>
-      <div class="row">
+      <div class="row" id="curRow">
         <div class="field"><label id="curLbl">Voy en</label><input name="current" type="number" inputmode="numeric" min="0" ${t.total ? `max="${t.total}"` : ''} value="${p.current || 0}"></div>
         <div class="field" id="totField" ${t.emision ? 'hidden' : ''}><label>Total (si sabes)</label><input name="total" type="number" inputmode="numeric" min="0" value="${esc(t.total)}"></div>
       </div>
-      <div class="field"><label>${icon('calendar-days')} Días en que sale capítulo nuevo</label><div class="seg days-pick" id="diasSeg">
+      <div class="field" id="diasField"><label>${icon('calendar-days')} Días en que sale <span id="diasUnit">capítulo</span> nuevo</label><div class="seg days-pick" id="diasSeg">
         ${DAYS.map(([n, l]) => `<button type="button" data-d="${n}" class="${(t.dias || []).includes(n) ? 'on' : ''}">${l}</button>`).join('')}</div>
         <div class="row mt" style="align-items:center;gap:8px"><span class="muted" style="font-size:.85rem;flex:none">o en una fecha:</span><input name="proxima" type="date" value="${esc(t.proxima || '')}"></div></div>
       <div class="field"><label>Mi calificación general</label><div id="rateBox">${hearts(p.rating, 'input')}</div></div>
-      <div class="field"><label>Link para leer</label><input name="link" type="url" value="${esc(t.link)}" placeholder="https://..."></div>
+      <div class="field"><label id="linkLbl">Link para leer</label><input name="link" type="url" value="${esc(t.link)}" placeholder="https://..."></div>
       <div class="field"><label>Notas</label><textarea name="notes" placeholder="¿Qué te pareció? ¿Teorías?">${esc(t.notes)}</textarea></div>
       <button class="btn primary block" type="submit">${isNew ? 'Guardar' : 'Guardar cambios'}</button>
       ${isNew ? '' : '<button class="btn danger block mt" type="button" id="del">Eliminar título</button>'}
@@ -537,13 +570,29 @@ function renderForm(t) {
       const b = e.target.closest('button'); if (!b) return;
       obj[key] = (key === 'reader' && obj.reader === b.dataset.v) ? '' : b.dataset.v;
       g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === obj[key]));
-      if (key === 'type' && isNew) { // los libros suelen ir por páginas
-        t.unit = BOOK_TYPES.includes(t.type) ? 'pag' : 'cap';
-        $('#unitSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === t.unit));
-        if (BOOK_TYPES.includes(t.type) && t.emision) $('#emiSeg [data-v="0"]').click();
+      if (key === 'type') { // libros por páginas, series por episodios, películas sin cuenta
+        const was = t.unit;
+        if (isNew || isMovie(t) || was === 'peli' || t.type === 'serie') t.unit = defaultUnit(t.type);
+        if (isNew && (BOOK_TYPES.includes(t.type)) && t.emision) $('#emiSeg [data-v="0"]').click();
+        applyType();
       }
     };
   };
+  const drawStatus = () => {
+    $('#statusSeg').innerHTML = STATUSES.map(x => { const st = statusOf(x.id, t); return `<button type="button" data-v="${x.id}" class="${p.status === x.id ? 'on' : ''}">${icon(st.icon)} ${st.label}</button>`; }).join('');
+  };
+  // Ajusta el formulario al tipo: una película no tiene capítulos ni días de estreno.
+  const applyType = () => {
+    const mv = isMovie(t), w = isWatch(t);
+    $('#unitSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === t.unit));
+    $('#unitField').hidden = mv; $('#emiField').hidden = mv; $('#curRow').hidden = mv; $('#diasField').hidden = mv;
+    if (!mv) $('#totField').hidden = t.emision;
+    $('#diasUnit').textContent = t.unit === 'ep' ? 'episodio' : 'capítulo';
+    $('#linkLbl').textContent = w ? 'Link para ver' : 'Link para leer';
+    if ($('#whoLbl')) $('#whoLbl').textContent = w ? '¿Quién lo ve?' : '¿Quién lo lee?';
+    drawStatus();
+  };
+  applyType();
   seg('typeSeg', 'type'); seg('statusSeg', 'status', p); seg('readerSeg', 'reader'); seg('unitSeg', 'unit');
   bindHeartsInput($('#rateBox'), v => p.rating = v, () => p.rating);
   t.dias = [...(t.dias || [])];
@@ -618,15 +667,16 @@ function renderForm(t) {
   $('#lookup').onclick = () => {
     const q = $('#f [name=name]').value.trim();
     if (!q) { toast('Escribe primero el nombre'); $('#f [name=name]').focus(); return; }
-    lookupSheet(q, BOOK_TYPES.includes(t.type), async r => {
+    lookupSheet(q, BOOK_TYPES.includes(t.type) ? 'libros' : t.type === 'serie' ? 'series' : isMovie(t) ? 'peliculas' : 'manhwas', async r => {
       const f = $('#f').elements;
       f.name.value = r.name;
       if (r.author) f.author.value = r.author;
       if (r.type) { t.type = r.type; $('#typeSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === t.type)); }
-      if (r.unit) { t.unit = r.unit; $('#unitSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === t.unit)); }
+      if (r.unit) t.unit = r.unit;
+      applyType();
       if (r.genres?.length) { t.genres = [...new Set([...t.genres, ...r.genres])]; drawGenres(); }
       if (r.emision !== undefined && $(`#emiSeg [data-v="${r.emision ? 1 : 0}"]`)) $(`#emiSeg [data-v="${r.emision ? 1 : 0}"]`).click();
-      if (r.total && !t.emision) { f.total.value = r.total; f.total.oninput?.(); }
+      if (r.total && !t.emision && !isMovie(t)) { f.total.value = r.total; f.total.oninput?.(); }
       if (r.notes && !f.notes.value.trim()) f.notes.value = r.notes;
       if (r.cover) {
         try { const res = await fetch(r.cover); if (!res.ok) throw 0; setCover(await resizeImage(await res.blob(), 900)); }
@@ -654,8 +704,9 @@ function renderForm(t) {
     t.name = fd.get('name').trim();
     if (!t.name) return;
     t.author = fd.get('author').trim();
-    t.total = !t.emision && fd.get('total') ? numOr(fd.get('total')) : '';
-    let cur = numOr(fd.get('current'));
+    if (isMovie(t)) { t.emision = false; t.unit = 'peli'; t.dias = []; }
+    t.total = isMovie(t) ? 1 : !t.emision && fd.get('total') ? numOr(fd.get('total')) : '';
+    let cur = isMovie(t) ? (p.status === 'terminado' ? 1 : 0) : numOr(fd.get('current'));
     if (t.total && cur > t.total) { cur = t.total; toast(`Solo tiene ${t.total} ${unit(t).many}`); }
     if (t.total && p.status === 'terminado') cur = t.total;
     else if (t.total && cur >= t.total && p.status === 'leyendo') p.status = 'terminado';
@@ -687,7 +738,7 @@ function renderDetail(t, tab) {
   setHeader('', true);
   $('#dock').hidden = false;
   const u = unit(t), avg = avgChapters(t), p = prog(t), pct = t.total ? Math.min(100, (p.current || 0) / t.total * 100) : 0;
-  const ty = typeOf(t.type), st = statusOf(p.status), end = atEnd(t);
+  const ty = typeOf(t.type), st = statusOf(p.status, t), end = atEnd(t);
   const pctOf = c => t.total ? Math.min(100, (c || 0) / t.total * 100) : 0;
   const others = othersProg(t);
   app.innerHTML = `
@@ -697,28 +748,31 @@ function renderDetail(t, tab) {
         <h2>${esc(t.name)}</h2>
         <div class="sub">${t.author ? esc(t.author) + ' · ' : ''}${icon(ty.icon)} ${ty.label}${t.emision ? ` · ${icon('radio')} En emisión` : ''}</div>
         <span class="pill">${icon(st.icon)} ${st.label}</span>${t.reader ? `<span class="pill">${icon('user')} ${esc(t.reader)}</span>` : ''}
-        ${hasSchedule(t) ? `<div class="upd-line">${icon('calendar-days')} ${[scheduleText(t), nextUpdate(t) ? 'próximo capítulo ' + whenText(nextUpdate(t)) : ''].filter(Boolean).join(' · ')}</div>` : ''}
+        ${hasSchedule(t) ? `<div class="upd-line">${icon('calendar-days')} ${[scheduleText(t), nextUpdate(t) ? `próximo ${unit(t).one.toLowerCase()} ` + whenText(nextUpdate(t)) : ''].filter(Boolean).join(' · ')}</div>` : ''}
         <div class="mt">${hearts(p.rating || avg)}</div>
-        ${avg ? `<div class="muted" style="font-size:.8rem;margin-top:4px">Promedio de capítulos: ${avg.toFixed(1)} de 5</div>` : ''}
+        ${avg ? `<div class="muted" style="font-size:.8rem;margin-top:4px">Promedio de ${unit(t).many}: ${avg.toFixed(1)} de 5</div>` : ''}
         <div class="mt hero-actions">
           <button class="btn small" id="edit">${icon('pencil')} Editar</button>
           <button class="btn small icon-only ${pref(t).pin ? 'on' : ''}" id="pin" aria-label="${pref(t).pin ? 'Quitar de fijados' : 'Fijar arriba'}" title="${pref(t).pin ? 'Quitar de fijados' : 'Fijar arriba'}">${icon(pref(t).pin ? 'pin-off' : 'pin')}</button>
           ${readers().filter(r => r !== me()).length ? `<button class="btn small" id="reco">${icon('send')} Recomendar</button>` : ''}
-          ${t.link ? `<a class="btn small" style="text-decoration:none;text-align:center" href="${esc(t.link)}" target="_blank" rel="noopener">${icon('external-link')} Leer</a>` : ''}
+          ${t.link ? `<a class="btn small" style="text-decoration:none;text-align:center" href="${esc(t.link)}" target="_blank" rel="noopener">${icon('external-link')} ${isWatch(t) ? 'Ver' : 'Leer'}</a>` : ''}
         </div>
       </div>
     </div>
     ${(t.recos || []).filter(r => r.to === me()).slice(-1).map(r => `<div class="reco-note glass">${icon('gift')} <span><b>${esc(r.from)}</b> te lo recomendó${r.note ? `: “${esc(r.note)}”` : ''}</span></div>`).join('')}
-    <div class="progress-box">
+    ${isMovie(t) ? `<div class="progress-box movie-box">
+      <div><div class="muted" style="font-size:.8rem">Película</div><div class="num">${end ? 'Ya la vi' : 'Por ver'}</div></div>
+      <button class="btn ${end ? '' : 'primary'}" id="seen">${icon(end ? 'eye-off' : 'eye')} ${end ? 'Desmarcar' : 'Ya la vi'}</button>
+    </div>` : `<div class="progress-box">
       <div><div class="muted" style="font-size:.8rem">Me quedé en</div>
         <div class="num">${u.short} ${p.current || 0}${t.total ? `<span class="muted" style="font-size:1rem"> / ${t.total}</span>` : ''}</div>
         ${t.total ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
       <div class="stepper"><button id="minus" aria-label="Restar" ${p.current > 0 ? '' : 'disabled'}>−</button><button class="main" id="plus" aria-label="Sumar" ${end ? 'disabled' : ''}>+</button></div>
-    </div>
-    ${others.length ? `<div class="others-prog">${others.map(o => `<div class="op glass">${icon(statusOf(o.status).icon)} <span><b>${esc(o.name)}</b> va en ${u.short.toLowerCase()} ${o.current || 0}${t.total ? '/' + t.total : ''} · ${statusOf(o.status).label}</span>${t.total ? `<div class="bar"><i style="width:${pctOf(o.current)}%"></i></div>` : ''}</div>`).join('')}</div>` : ''}
+    </div>`}
+    ${others.length ? `<div class="others-prog">${others.map(o => `<div class="op glass">${icon(statusOf(o.status, t).icon)} <span><b>${esc(o.name)}</b> ${isMovie(t) ? '' : `va en ${u.short.toLowerCase()} ${o.current || 0}${t.total ? '/' + t.total : ''} · `}${statusOf(o.status, t).label}</span>${t.total && !isMovie(t) ? `<div class="bar"><i style="width:${pctOf(o.current)}%"></i></div>` : ''}</div>`).join('')}</div>` : ''}
     <nav class="tabs">
       ${[['resumen', 'Resumen'], ['caps', u.many[0].toUpperCase() + u.many.slice(1)], ['marcadores', 'Marcadores'], ['personajes', 'Personajes'], ['citas', 'Citas']]
-        .map(([id, l]) => `<button class="tab ${tab === id || (id === 'caps' && tab === 'extras') ? 'on' : ''}" data-tab="${id}">${l}</button>`).join('')}
+        .filter(([id]) => !isMovie(t) || !['caps', 'marcadores'].includes(id)).map(([id, l]) => `<button class="tab ${tab === id || (id === 'caps' && tab === 'extras') ? 'on' : ''}" data-tab="${id}">${l}</button>`).join('')}
     </nav>
     <div id="tabBody"></div>`;
   hydrateImages(app);
@@ -730,8 +784,11 @@ function renderDetail(t, tab) {
     if (advance(t, (prog(t).current || 0) + d) === 'fin') toast('¡Terminado!');
     await save(t); renderDetail(t, tab);
   };
-  $('#minus').onclick = () => step(-1);
-  $('#plus').onclick = () => step(1);
+  if (isMovie(t)) $('#seen').onclick = async () => {
+    if (end) { advance(t, 0); setProg(t, { status: 'pendiente' }); toast('Desmarcada'); } else { advance(t, 1); setProg(t, { status: 'terminado' }); toast('Marcada como vista'); }
+    await save(t); renderDetail(t, tab);
+  };
+  else { $('#minus').onclick = () => step(-1); $('#plus').onclick = () => step(1); }
   { const tb = app.querySelector('.tabs'), on = tb.querySelector('.tab.on'); if (on) tb.scrollLeft = on.offsetLeft - (tb.clientWidth - on.offsetWidth) / 2; }
   app.querySelector('.tabs').onclick = e => {
     const b = e.target.closest('.tab'); if (!b) return;
@@ -749,7 +806,7 @@ function tabSummary(t, body) {
   const favs = (t.characters || []).filter(c => c.fav);
   body.innerHTML = `
     <div class="stats">
-      <div class="stat"><b>${chs.filter(c => !c.extra).length}</b><span>${unit(t).many} calificados</span></div>
+      ${isMovie(t) ? '' : `<div class="stat"><b>${chs.filter(c => !c.extra).length}</b><span>${unit(t).many} calificados</span></div>`}
       <div class="stat"><b>${(t.bookmarks || []).length}</b><span>marcadores</span></div>
       <div class="stat"><b>${(t.characters || []).length}</b><span>personajes</span></div>
     </div>
@@ -1148,8 +1205,8 @@ function renderStats() {
   app.innerHTML = `
     <section class="home-hero"><div class="mascot-row"><div class="bubble">${bubble}</div>${mascot(chaptersMonth ? 'lee' : 'duerme', 110)}</div></section>
     <div class="stats stats4">
-      <div class="stat"><b>${chaptersMonth}</b><span>capítulos este mes</span></div>
-      <div class="stat"><b>${reading}</b><span>leyendo ahora</span></div>
+      <div class="stat"><b>${chaptersMonth}</b><span>caps. y episodios este mes</span></div>
+      <div class="stat"><b>${reading}</b><span>en curso ahora</span></div>
       <div class="stat"><b>${done}</b><span>terminados</span></div>
       <div class="stat"><b>${avg ? avg.toFixed(1) : '–'}</b><span>calificación promedio</span></div>
     </div>
@@ -1307,7 +1364,7 @@ function renderAccount() {
   let mode = 'login';
   const draw = () => {
     app.innerHTML = `
-      <section class="home-hero"><h2 class="big-title">Mis Manhwas</h2>
+      <section class="home-hero"><h2 class="big-title">Mis Historias</h2>
         <p class="hello">Una lista para las dos, en el celular y en la PC</p>
         <div class="mascot-row"><div class="bubble">${mode === 'login' ? '¡Hola de nuevo! Entra con tu cuenta.' : 'Cada una crea su cuenta una sola vez.'}</div>${mascot('saluda', 110)}</div></section>
       <form id="af" class="glass-form mt">
@@ -1344,8 +1401,6 @@ function openSettings() {
     <h3>Ajustes</h3>
     <div class="field"><label>Tema</label><div class="seg" id="themeSeg">
       ${[['light', 'sun', 'Claro'], ['dark', 'moon', 'Oscuro'], ['auto', 'smartphone', 'Como el celular']].map(([v, ic, l]) => `<button type="button" data-v="${v}" class="${theme === v ? 'on' : ''}">${icon(ic)} ${l}</button>`).join('')}</div></div>
-    <div class="field"><label>Letra de los títulos</label><div class="seg font-pick" id="fontSeg">
-      ${FONTS.map(([f, l]) => `<button type="button" data-v="${f}" class="${titleFont() === f ? 'on' : ''}" style="font-family:'${f}','Open Sans';font-weight:${f === 'Open Sans' ? 800 : 400}">${l}</button>`).join('')}</div></div>
     <div class="field"><label>Decoración de inicio</label><div class="seg" id="decorSeg">
       <button type="button" data-v="mascota" class="${decor() === 'mascota' ? 'on' : ''}">${icon('heart')} Los perritos</button>
       <button type="button" data-v="collage" class="${decor() === 'collage' ? 'on' : ''}">${icon('image')} Collage de mi protagonista</button></div></div>
@@ -1368,11 +1423,6 @@ function openSettings() {
     const b = e.target.closest('button'); if (!b) return;
     localStorage.setItem('theme', b.dataset.v); applyTheme();
     s.querySelectorAll('#themeSeg button').forEach(x => x.classList.toggle('on', x === b));
-  };
-  s.querySelector('#fontSeg').onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    localStorage.setItem('titleFont', b.dataset.v); applyFont();
-    s.querySelectorAll('#fontSeg button').forEach(x => x.classList.toggle('on', x === b));
   };
   s.querySelector('#decorSeg').onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1551,25 +1601,64 @@ async function searchBooks(q) {
     notes: (v.description || '').slice(0, 600),
   }));
 }
-function lookupSheet(q, books, pick) {
+// Series: TVmaze. Películas: iTunes. Ninguna pide clave.
+const SERIES_GENRES = { ...GENRE_ES, Anime: '', Family: '', Crime: 'Suspenso', History: 'Romance histórico', Legal: 'Drama', Medical: 'Drama', War: 'Acción', Western: 'Aventura' };
+async function searchSeries(q) {
+  const res = await fetch('https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(q));
+  if (!res.ok) throw new Error('TVmaze ' + res.status);
+  return (await res.json()).slice(0, 8).map(({ show: m }) => ({
+    name: m.name,
+    alt: [m.network?.name || m.webChannel?.name, m.language].filter(Boolean).join(' · '),
+    author: '',
+    type: 'serie', unit: 'ep',
+    emision: m.status === 'Running' || m.status === 'In Development' || m.status === 'To Be Determined',
+    total: '',
+    genres: [...new Set((m.genres || []).map(g => SERIES_GENRES[g]).filter(Boolean))],
+    year: (m.premiered || '').slice(0, 4),
+    cover: (m.image?.original || m.image?.medium || '').replace('http://', 'https://'),
+    notes: stripHtml(m.summary).slice(0, 600),
+  }));
+}
+async function searchMovies(q) {
+  const res = await fetch('https://itunes.apple.com/search?media=movie&entity=movie&limit=8&country=US&term=' + encodeURIComponent(q));
+  if (!res.ok) throw new Error('iTunes ' + res.status);
+  const { results = [] } = await res.json();
+  return results.map(m => ({
+    name: m.trackName,
+    alt: m.primaryGenreName || '',
+    author: m.artistName || '',
+    type: 'pelicula', unit: 'peli', emision: false, total: 1,
+    genres: [...new Set([GENRE_ES[m.primaryGenreName] || ({ 'Action & Adventure': 'Acción', Kids: '', Romance: 'Romance', Comedy: 'Comedia', Horror: 'Terror', Thriller: 'Suspenso' })[m.primaryGenreName]].filter(Boolean))],
+    year: (m.releaseDate || '').slice(0, 4),
+    cover: (m.artworkUrl100 || '').replace('100x100bb', '600x600bb'),
+    notes: (m.longDescription || m.shortDescription || '').slice(0, 600),
+  }));
+}
+const LOOKUP = {
+  manhwas: { label: 'Manhwa / manga', fn: q => searchAniList(q), src: 'AniList' },
+  libros: { label: 'Libros', fn: q => searchBooks(q), src: 'Google Books' },
+  series: { label: 'Series', fn: q => searchSeries(q), src: 'TVmaze' },
+  peliculas: { label: 'Películas', fn: q => searchMovies(q), src: 'iTunes' },
+};
+function lookupSheet(q, src, pick) {
   const s = openSheet(`<h3>${icon('search')} Resultados para "${esc(q)}"</h3>
-    <div class="seg" id="srcSeg"><button type="button" data-v="0" class="${books ? '' : 'on'}">Manhwa / manga</button><button type="button" data-v="1" class="${books ? 'on' : ''}">Libros</button></div>
+    <div class="seg" id="srcSeg">${Object.entries(LOOKUP).map(([k, v]) => `<button type="button" data-v="${k}" class="${src === k ? 'on' : ''}">${v.label}</button>`).join('')}</div>
     <div id="lkBody" class="mt"></div>`);
   const draw = async () => {
     const body = s.querySelector('#lkBody');
     body.innerHTML = `<p class="muted">${icon('refresh-cw', 'spin')} Buscando...</p>`;
     try {
-      const list = await (books ? searchBooks(q) : searchAniList(q));
-      if (!list.length) { body.innerHTML = '<p class="muted">No encontré nada con ese nombre. Prueba con el nombre en inglés o coreano.</p>'; return; }
+      const list = await LOOKUP[src].fn(q);
+      if (!list.length) { body.innerHTML = '<p class="muted">No encontré nada con ese nombre. Prueba con el nombre en inglés o el original.</p>'; return; }
       body.innerHTML = `<div class="list">${list.map((r, i) => `<div class="item lk" data-i="${i}">
         ${r.cover ? `<img class="lk-cover" src="${esc(r.cover)}" alt="" loading="lazy">` : `<div class="lk-cover cover-ph">${icon('image')}</div>`}
         <div class="body"><b>${esc(r.name)}</b>${r.alt ? `<div class="note">${esc(r.alt)}</div>` : ''}
-          <div class="note">${[typeOf(r.type).label, r.year, r.emision ? 'En emisión' : r.total ? `${r.total} ${r.unit === 'pag' ? 'páginas' : 'capítulos'}` : '', r.author].filter(Boolean).map(esc).join(' · ')}</div></div></div>`).join('')}</div>
-        <p class="muted" style="font-size:.75rem">Datos de ${books ? 'Google Books' : 'AniList'}. Revisa que estén bien antes de guardar.</p>`;
+          <div class="note">${[typeOf(r.type).label, r.year, r.emision ? 'En emisión' : r.total && r.type !== 'pelicula' ? `${r.total} ${r.unit === 'pag' ? 'páginas' : 'capítulos'}` : '', r.author].filter(Boolean).map(esc).join(' · ')}</div></div></div>`).join('')}</div>
+        <p class="muted" style="font-size:.75rem">Datos de ${LOOKUP[src].src}. Revisa que estén bien antes de guardar.</p>`;
       body.onclick = e => { const it = e.target.closest('[data-i]'); if (!it) return; closeSheet(); pick(list[+it.dataset.i]); toast('Datos completados'); };
     } catch { body.innerHTML = '<p class="muted">No pude buscar ahora. Revisa tu conexión e inténtalo otra vez.</p>'; }
   };
-  s.querySelector('#srcSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; books = b.dataset.v === '1'; s.querySelectorAll('#srcSeg button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
+  s.querySelector('#srcSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; src = b.dataset.v; s.querySelectorAll('#srcSeg button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
   draw();
 }
 
@@ -1580,10 +1669,10 @@ async function exportBackup() {
   for (const i of imgs) images[i.id] = await blobToDataUrl(i.blob);
   const data = { app: 'mis-manhwas', version: 1, exportedAt: today(), readers: readers(), collage: collageIds(), decor: decor(), titles, images };
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
-  const name = `mis-manhwas-${new Date().toISOString().slice(0, 10)}.json`;
+  const name = `mis-historias-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([blob], name, { type: 'application/json' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Copia de Mis Manhwas' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: 'Copia de Mis Historias' }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -1603,7 +1692,7 @@ async function importBackup(file) {
     if (!collageIds().length && data.collage?.length) { localStorage.setItem('collage', JSON.stringify(data.collage)); localStorage.setItem('decor', data.decor || 'collage'); applyBackground(); }
     if (!localStorage.getItem('readers') && data.readers) localStorage.setItem('readers', JSON.stringify(data.readers));
     toast(`Copia cargada: ${added} títulos`); go(''); render();
-  } catch (e) { alert('Ese archivo no parece una copia de Mis Manhwas.'); }
+  } catch (e) { alert('Ese archivo no parece una copia de la app.'); }
 }
 
 // ---------- inicio ----------
