@@ -452,3 +452,25 @@ body { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 .sec .i { width: 22px; height: 22px; }
 .sec.on { background: var(--pink); border-color: var(--pink); color: var(--on-pink); box-shadow: 0 6px 16px rgba(var(--accent-rgb),.35); }
 .movie-box .btn { flex: none; }
+/* Escenas y citas */
+.scene-actions { display: flex; gap: 10px; }
+.scene-actions .btn { flex: 1; }
+.scene-grid { columns: 2; column-gap: 10px; }
+.scene { position: relative; margin: 0 0 10px; break-inside: avoid; border-radius: 18px; overflow: hidden; cursor: pointer; box-shadow: var(--shadow); background: var(--soft); }
+.scene img { display: block; width: 100%; height: auto; }
+.scene .scene-ph { aspect-ratio: 3/4; display: grid; place-items: center; }
+.scene figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 10px 9px; color: #fff; font-size: .78rem; line-height: 1.3;
+  background: linear-gradient(transparent, rgba(0,0,0,.75)); display: flex; flex-direction: column; gap: 2px; }
+.scene figcaption span { font-style: italic; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.scene-strip { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 10px; scrollbar-width: none; scroll-snap-type: x mandatory; }
+.scene-strip::-webkit-scrollbar { display: none; }
+.scene-strip .scene { flex: none; width: 150px; height: 200px; margin: 0; scroll-snap-align: start; }
+.scene-strip .scene img { height: 100%; object-fit: cover; }
+.scene-strip .scene .scene-ph { height: 100%; }
+.quote-list { display: grid; gap: 10px; }
+.quote-card { position: relative; padding: 16px 16px 12px 46px; border-radius: 18px; cursor: pointer; }
+.quote-card > .i { position: absolute; left: 14px; top: 16px; width: 22px; height: 22px; color: var(--pink); }
+.quote-card .q-text { font-size: 1.02rem; }
+.quote-card .note { margin-top: 6px; font-size: .8rem; color: var(--muted); }
+.scene-view img { display: block; width: 100%; max-height: 65vh; object-fit: contain; border-radius: 16px; background: #000; margin-bottom: 12px; }
+.scene-view .q-text { font-size: 1.1rem; margin-bottom: 6px; }

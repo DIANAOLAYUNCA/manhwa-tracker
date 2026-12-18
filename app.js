@@ -351,6 +351,7 @@ function renderLibrary() {
   $('#dock').hidden = false;
   app.innerHTML = `${heroHtml()}
     ${remindersHtml()}
+    ${homeScenesHtml()}
     <div class="section-title mt"><h3>${icon('library-big')} Mi biblioteca</h3></div>
     <div class="sec-row" id="secRow">${SECTIONS.map(x => `<button class="sec ${ui.sec === x.id ? 'on' : ''}" data-s="${x.id}">${icon(x.icon)}<span>${x.label}</span></button>`).join('')}</div>
     <div class="search-row">
@@ -395,10 +396,22 @@ function renderLibrary() {
       const it = e.target.closest('[data-id]'); if (it) go('#/t/' + it.dataset.id);
     };
   }
+  const hs = app.querySelector('.home-scenes');
+  if (hs) {
+    hydrateImages(hs);
+    hs.onclick = e => { const el = e.target.closest('[data-q]'); if (!el) return; const t = titles.find(x => x.id === el.dataset.t); sceneViewer(t, t.citas.find(c => c.id === el.dataset.q), true); };
+  }
   app.querySelector('#syncPill')?.addEventListener('click', () => Sync.user ? Sync.now() : go('#/cuenta'));
   drawResults();
 }
 
+// Últimas escenas de todos los títulos, bien a la vista en el inicio.
+function homeScenesHtml() {
+  const sc = titles.flatMap(t => (t.citas || []).filter(q => q.imageId).map(q => ({ t, q }))).sort((a, b) => (b.q.d || '').localeCompare(a.q.d || '')).slice(0, 12);
+  if (!sc.length) return '';
+  return `<section class="home-scenes"><div class="section-title mt"><h3>${icon('images')} Escenas guardadas</h3></div>
+    <div class="scene-strip">${sc.map(({ t, q }) => sceneTile(t, q, true)).join('')}</div></section>`;
+}
 async function plusOne(id) {
   const t = titles.find(x => x.id === id);
   if (atEnd(t)) return toast(`Ya vas en el último ${unit(t).one.toLowerCase()}`);
@@ -771,7 +784,7 @@ function renderDetail(t, tab) {
     </div>`}
     ${others.length ? `<div class="others-prog">${others.map(o => `<div class="op glass">${icon(statusOf(o.status, t).icon)} <span><b>${esc(o.name)}</b> ${isMovie(t) ? '' : `va en ${u.short.toLowerCase()} ${o.current || 0}${t.total ? '/' + t.total : ''} · `}${statusOf(o.status, t).label}</span>${t.total && !isMovie(t) ? `<div class="bar"><i style="width:${pctOf(o.current)}%"></i></div>` : ''}</div>`).join('')}</div>` : ''}
     <nav class="tabs">
-      ${[['resumen', 'Resumen'], ['caps', u.many[0].toUpperCase() + u.many.slice(1)], ['marcadores', 'Marcadores'], ['personajes', 'Personajes'], ['citas', 'Citas']]
+      ${[['resumen', 'Resumen'], ['citas', `Escenas${(t.citas || []).length ? ` (${t.citas.length})` : ''}`], ['caps', u.many[0].toUpperCase() + u.many.slice(1)], ['marcadores', 'Marcadores'], ['personajes', 'Personajes']]
         .filter(([id]) => !isMovie(t) || !['caps', 'marcadores'].includes(id)).map(([id, l]) => `<button class="tab ${tab === id || (id === 'caps' && tab === 'extras') ? 'on' : ''}" data-tab="${id}">${l}</button>`).join('')}
     </nav>
     <div id="tabBody"></div>`;
@@ -804,6 +817,7 @@ function tabSummary(t, body) {
   const best = [...chs].filter(c => c.rating).sort((a, b) => b.rating - a.rating)[0];
   const lastBm = [...(t.bookmarks || [])].sort((a, b) => b.date.localeCompare(a.date))[0];
   const favs = (t.characters || []).filter(c => c.fav);
+  const scenes = (t.citas || []).filter(q => q.imageId).sort((a, b) => (b.d || '').localeCompare(a.d || ''));
   body.innerHTML = `
     <div class="stats">
       ${isMovie(t) ? '' : `<div class="stat"><b>${chs.filter(c => !c.extra).length}</b><span>${unit(t).many} calificados</span></div>`}
@@ -811,12 +825,16 @@ function tabSummary(t, body) {
       <div class="stat"><b>${(t.characters || []).length}</b><span>personajes</span></div>
     </div>
     ${t.genres?.length ? `<div>${t.genres.map(g => `<span class="pill">${esc(g)}</span>`).join('')}</div>` : ''}
+    <div class="mt"><div class="section-title"><h3>${icon('images')} Escenas favoritas</h3><button class="btn small" id="sumScene">${icon('image-plus')} Subir</button></div>
+      ${scenes.length ? `<div class="scene-strip">${scenes.slice(0, 10).map(q => sceneTile(t, q)).join('')}</div>` : `<p class="muted" style="margin:0;font-size:.88rem">Sube capturas de las escenas que más te gustaron.</p>`}</div>
     ${lastBm ? `<div class="mt"><div class="section-title"><h3>${icon('bookmark')} Último marcador</h3></div>${bookmarkItem(t, lastBm)}</div>` : ''}
     ${best ? `<div class="mt"><div class="section-title"><h3>${icon('trophy')} Mejor ${unit(t).one.toLowerCase()}</h3></div>${chapterItem(t, best)}</div>` : ''}
     ${favs.length ? `<div class="mt"><div class="section-title"><h3>${icon('heart')} Favoritos</h3></div><div class="chars">${favs.map(charItem).join('')}</div></div>` : ''}
     ${t.notes ? `<div class="notes-box">${esc(t.notes)}</div>` : ''}
     <p class="muted mt" style="font-size:.8rem">Agregado${t.addedBy ? ' por ' + esc(t.addedBy) : ''} el ${fmtDate(t.createdAt)} · Actualizado${t.updatedBy ? ' por ' + esc(t.updatedBy) : ''} el ${fmtDate(t.updatedAt)}</p>`;
+  $('#sumScene').onclick = () => sceneInput(t);
   body.onclick = e => {
+    const sc = e.target.closest('[data-q]'); if (sc) return sceneViewer(t, t.citas.find(c => c.id === sc.dataset.q));
     const it = e.target.closest('[data-ch]'); if (it) return chapterSheet(t, t.chapters.find(c => c.id === it.dataset.ch));
     const bm = e.target.closest('[data-bm]'); if (bm) return bookmarkSheet(t, t.bookmarks.find(c => c.id === bm.dataset.bm));
     const ch = e.target.closest('[data-char]'); if (ch) return characterSheet(t, t.characters.find(c => c.id === ch.dataset.char));
@@ -1037,41 +1055,83 @@ function refreshBehindSheet() {
 }
 
 // ---------- citas y escenas favoritas ----------
+// Escenas (capturas) y citas (frases). Una escena puede llevar también la frase.
+const qMeta = (t, q) => [q.quien ? esc(q.quien) : '', q.chapter !== '' && q.chapter != null && !isMovie(t) ? `${unit(t).short} ${esc(q.chapter)}` : '', q.by ? 'de ' + esc(q.by) : ''].filter(Boolean).join(' · ');
 function quoteItem(t, q) {
-  return `<div class="item quote" data-q="${q.id}">
-    ${q.imageId ? `<img class="thumb" data-img="${q.imageId}" data-ph="thumb" data-icon="quote" alt="">` : `<div class="ch">${icon('quote')}</div>`}
-    <div class="body">${q.text ? `<div class="q-text">“${esc(q.text)}”</div>` : ''}
-      <div class="note">${[q.quien ? esc(q.quien) : '', q.chapter !== '' && q.chapter != null ? `${unit(t).short} ${esc(q.chapter)}` : '', q.by ? 'guardada por ' + esc(q.by) : ''].filter(Boolean).join(' · ')}</div></div></div>`;
+  return `<div class="quote-card glass" data-q="${q.id}">${icon('quote')}<div class="q-text">“${esc(q.text)}”</div><div class="note">${qMeta(t, q)}</div></div>`;
+}
+function sceneTile(t, q, withTitle = false) {
+  return `<figure class="scene" data-q="${q.id}" data-t="${t.id}"><img data-img="${q.imageId}" data-ph="scene-ph cover-ph" data-icon="image" alt="">
+    ${q.text || withTitle ? `<figcaption>${withTitle ? `<b>${esc(t.name)}</b>` : ''}${q.text ? `<span>“${esc(q.text)}”</span>` : ''}</figcaption>` : ''}</figure>`;
+}
+// Sube varias capturas a la vez: cada una queda como una escena.
+async function addScenes(t, files) {
+  if (!files.length) return;
+  toast(files.length > 1 ? `Subiendo ${files.length} escenas...` : 'Subiendo escena...');
+  const add = [];
+  for (const f of files) {
+    const id = uid(); await DB.putImage(id, await resizeImage(f, 1400));
+    add.push({ id: uid(), text: '', quien: '', chapter: isMovie(t) ? '' : prog(t).current || '', imageId: id, by: me(), d: today() });
+  }
+  t.citas = [...(t.citas || []), ...add]; await save(t);
+  toast(add.length > 1 ? `${add.length} escenas guardadas` : 'Escena guardada');
+  render();
+}
+function sceneInput(t) {
+  const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', multiple: true });
+  inp.onchange = () => addScenes(t, [...inp.files]);
+  inp.click();
 }
 function tabQuotes(t, body) {
-  const qs = [...(t.citas || [])].sort((a, b) => (b.d || '').localeCompare(a.d || ''));
+  const all = [...(t.citas || [])].sort((a, b) => (b.d || '').localeCompare(a.d || ''));
+  const scenes = all.filter(q => q.imageId), quotes = all.filter(q => !q.imageId);
   body.innerHTML = `
-    <div class="section-title"><h3>Citas y escenas</h3><button class="btn small primary" id="addQ">${icon('plus')} Guardar</button></div>
-    ${qs.length ? `<div class="list">${qs.map(q => quoteItem(t, q)).join('')}</div>`
-      : `<div class="empty">${mascot('lee', 100)}<p>Guarda las frases que te marcaron o una captura de tu escena favorita.</p></div>`}`;
+    <div class="scene-actions">
+      <button class="btn primary" id="addScene">${icon('image-plus')} Subir escenas</button>
+      <button class="btn" id="addQ">${icon('quote')} Escribir cita</button></div>
+    ${scenes.length ? `<div class="section-title mt"><h3>${icon('images')} Escenas (${scenes.length})</h3></div><div class="scene-grid">${scenes.map(q => sceneTile(t, q)).join('')}</div>` : ''}
+    ${quotes.length ? `<div class="section-title mt"><h3>${icon('quote')} Citas (${quotes.length})</h3></div><div class="quote-list">${quotes.map(q => quoteItem(t, q)).join('')}</div>` : ''}
+    ${all.length ? '' : `<div class="empty">${mascot('lee', 100)}<p>Sube capturas de tus escenas favoritas (puedes elegir varias a la vez) o escribe las frases que te marcaron.</p></div>`}`;
+  $('#addScene').onclick = () => sceneInput(t);
   $('#addQ').onclick = () => quoteSheet(t, null);
-  body.querySelectorAll('[data-q]').forEach(el => el.onclick = () => quoteSheet(t, t.citas.find(c => c.id === el.dataset.q)));
+  body.onclick = e => {
+    const el = e.target.closest('[data-q]'); if (!el) return;
+    const q = t.citas.find(c => c.id === el.dataset.q);
+    q.imageId ? sceneViewer(t, q) : quoteSheet(t, q);
+  };
+}
+// Ver una escena en grande.
+function sceneViewer(t, q, fromHome = false) {
+  const mine = !q.by || q.by === me();
+  const s = openSheet(`<div class="scene-view"><img data-img="${q.imageId}" alt="">
+    ${q.text ? `<div class="q-text">“${esc(q.text)}”</div>` : ''}
+    <div class="note muted">${[fromHome ? `<b>${esc(t.name)}</b>` : '', qMeta(t, q), fmtDate(q.d)].filter(Boolean).join(' · ')}</div>
+    <div class="row mt">
+      ${fromHome ? `<button class="btn" id="svGo">${icon(typeOf(t.type).icon)} Ver título</button>` : ''}
+      ${mine ? `<button class="btn" id="svEdit">${icon('pencil')} ${q.text ? 'Editar' : 'Agregar frase'}</button>` : ''}</div></div>`);
+  s.querySelector('#svGo')?.addEventListener('click', () => { closeSheet(); go(`#/t/${t.id}/citas`); });
+  s.querySelector('#svEdit')?.addEventListener('click', () => quoteSheet(t, q));
 }
 function quoteSheet(t, q) {
   const isNew = !q, u = unit(t);
   q = q ? { ...q } : { id: uid(), text: '', quien: '', chapter: prog(t).current || '', imageId: null, by: me(), d: today() };
   const mine = !q.by || q.by === me();
   const s = openSheet(`
-    <h3>${isNew ? 'Nueva cita o escena' : mine ? 'Editar cita' : 'Cita de ' + esc(q.by)}</h3>
+    <h3>${isNew ? 'Nueva cita' : !mine ? 'De ' + esc(q.by) : q.imageId ? 'Editar escena' : 'Editar cita'}</h3>
     <form id="qf">
       <div class="field"><label>Frase</label><textarea name="text" placeholder="Escribe la frase tal cual..." ${mine ? '' : 'readonly'}>${esc(q.text)}</textarea></div>
       <div class="row">
         <div class="field"><label>¿Quién lo dice?</label><input name="quien" value="${esc(q.quien)}" placeholder="opcional" ${mine ? '' : 'readonly'}></div>
         <div class="field"><label>${u.one}</label><input name="chapter" type="number" inputmode="decimal" step="any" min="0" value="${esc(q.chapter)}" ${mine ? '' : 'readonly'}></div>
       </div>
-      ${mine ? pickerHtml(q.imageId, false, 'Captura de la escena (opcional)') : q.imageId ? `<img class="q-img" data-img="${q.imageId}" alt="">` : ''}
+      ${mine ? pickerHtml(q.imageId, false, 'Captura de la escena') : q.imageId ? `<img class="q-img" data-img="${q.imageId}" alt="">` : ''}
       ${mine ? `<button class="btn primary block" type="submit">Guardar</button>${isNew ? '' : '<button class="btn danger block mt" type="button" id="qdel">Eliminar</button>'}` : ''}
     </form>`);
   hydrateImages(s);
   if (!mine) return;
   const pic = imagePicker(s, q.imageId, false);
   if (!isNew) s.querySelector('#qdel').onclick = async () => {
-    if (!confirm('¿Eliminar esta cita?')) return;
+    if (!confirm(q.imageId ? '¿Eliminar esta escena?' : '¿Eliminar esta cita?')) return;
     await DB.deleteImage(q.imageId);
     t.citas = t.citas.filter(x => x.id !== q.id); await save(t); render();
   };
@@ -1083,7 +1143,7 @@ function quoteSheet(t, q) {
     q.imageId = await pic.commit();
     if (!q.text && !q.imageId) { toast('Escribe la frase o elige una captura'); return; }
     t.citas = [...(t.citas || []).filter(x => x.id !== q.id), q];
-    await save(t); toast('Cita guardada'); render();
+    await save(t); toast(q.imageId ? 'Escena guardada' : 'Cita guardada'); closeSheet(); render();
   };
 }
 
