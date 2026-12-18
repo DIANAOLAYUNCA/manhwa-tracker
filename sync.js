@@ -57,12 +57,29 @@ const Sync = (() => {
       return false;
     }
     const remote = row.data;
-    if (local && local._dirty && (local.updatedAt || '') >= (remote.updatedAt || '')) return false; // lo mío es más nuevo
+    // El progreso de cada una se junta por persona, para no pisar el de la otra.
+    if (local && local._dirty && (local.updatedAt || '') >= (remote.updatedAt || '')) { // lo mío es más nuevo
+      const merged = mergeProgress(local.progress, remote.progress);
+      if (!merged.changedA) return false;
+      local.progress = merged.p; await DB.putTitle(local); return true;
+    }
     if (local && !local._dirty && (local.updatedAt || '') === (remote.updatedAt || '')) return false; // ya está igual
+    if (local) { // si lo de aquí tenía un progreso más nuevo, se conserva y se vuelve a subir
+      const merged = mergeProgress(remote.progress, local.progress);
+      if (merged.changedA) { remote.progress = merged.p; remote._dirty = true; remote.updatedAt = new Date().toISOString(); Promise.resolve().then(() => schedule()); }
+    }
     if (local) for (const id of imageIdsOf(local)) if (!imageIdsOf(remote).includes(id)) await DB.deleteImage(id);
     await DB.putTitle(remote);
     await downloadImages(remote);
     return true;
+  }
+  // Junta dos mapas de progreso: por persona gana el más reciente. changedA: si b aportó algo a a.
+  function mergeProgress(a = {}, b = {}) {
+    const p = { ...(a || {}) }; let changedA = false;
+    for (const [k, v] of Object.entries(b || {})) {
+      if (!p[k] || (v.at || '') > (p[k].at || '')) { p[k] = v; changedA = true; }
+    }
+    return { p, changedA };
   }
   async function downloadImages(t) {
     const done = getSet('uploadedImgs');
