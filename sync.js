@@ -15,7 +15,7 @@ const Sync = (() => {
   const putSet = (k, s) => localStorage.setItem(k, JSON.stringify([...s]));
   const emit = () => listeners.forEach(fn => fn(status));
   const setStatus = patch => { status = { ...status, ...patch }; emit(); };
-  const imageIdsOf = t => [t.coverId, ...(t.bookmarks || []).map(b => b.imageId), ...(t.characters || []).map(c => c.imageId)].filter(Boolean);
+  const imageIdsOf = t => [t.coverId, ...(t.bookmarks || []).map(b => b.imageId), ...(t.characters || []).map(c => c.imageId), ...(t.citas || []).map(c => c.imageId)].filter(Boolean);
   const clean = t => { const c = { ...t }; delete c._dirty; return c; };
   const userName = () => user?.user_metadata?.name || (user?.email || '').split('@')[0];
 
