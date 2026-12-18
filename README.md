@@ -15,6 +15,8 @@ App publicada: https://dianaolayunca.github.io/manhwa-tracker/
 - **Ordenar y filtrar** por estado, tipo, quién lo lee, calificación, nombre o progreso, y buscar por título, autor o género.
 - **Decoración**: Mochi la mascota, o un collage con hasta 6 imágenes de tu protagonista favorito (la primera se usa como fondo difuminado).
 - **Tema** claro, oscuro o como el celular, con el botón de la luna en la barra de abajo.
+- **Íconos**: sin emojis; se usan íconos de [Lucide](https://lucide.dev) (licencia ISC, copia local en `icons.js`).
+- **Géneros** con opciones para tocar (y agregar uno propio), y filtro por género en la lista.
 - **Copia de seguridad**: descarga un archivo y cárgalo en otro celular para pasar la lista.
 
 Los datos se guardan solo en el celular (IndexedDB). No necesita internet después de abrirla la primera vez.

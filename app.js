@@ -2,27 +2,40 @@
 'use strict';
 
 const TYPES = [
-  { id: 'manhwa', label: 'Manhwa', emoji: '🌸' },
-  { id: 'manga', label: 'Manga', emoji: '🍡' },
-  { id: 'manhua', label: 'Manhua', emoji: '🏮' },
-  { id: 'webtoon', label: 'Webtoon', emoji: '📱' },
-  { id: 'libro', label: 'Libro', emoji: '📖' },
-  { id: 'novela', label: 'Novela ligera', emoji: '📚' },
+  { id: 'manhwa', label: 'Manhwa', icon: 'panels-top-left' },
+  { id: 'manga', label: 'Manga', icon: 'book-image' },
+  { id: 'manhua', label: 'Manhua', icon: 'scroll-text' },
+  { id: 'webtoon', label: 'Webtoon', icon: 'smartphone' },
+  { id: 'libro', label: 'Libro', icon: 'book' },
+  { id: 'novela', label: 'Novela ligera', icon: 'library-big' },
 ];
 const STATUSES = [
-  { id: 'leyendo', label: 'Leyendo', emoji: '💗' },
-  { id: 'pendiente', label: 'Pendiente', emoji: '🔖' },
-  { id: 'terminado', label: 'Terminado', emoji: '✅' },
-  { id: 'pausado', label: 'En pausa', emoji: '⏸️' },
-  { id: 'abandonado', label: 'Abandonado', emoji: '💔' },
+  { id: 'leyendo', label: 'Leyendo', icon: 'book-open' },
+  { id: 'pendiente', label: 'Pendiente', icon: 'bookmark' },
+  { id: 'terminado', label: 'Terminado', icon: 'circle-check' },
+  { id: 'pausado', label: 'En pausa', icon: 'circle-pause' },
+  { id: 'abandonado', label: 'Abandonado', icon: 'heart-crack' },
 ];
-const MOODS = ['😍', '😭', '🔥', '😂', '😡', '🤯', '🥺', '😴'];
+const MOODS = [
+  { id: 'amor', label: 'Me encantó', icon: 'heart' },
+  { id: 'llore', label: 'Lloré', icon: 'droplets' },
+  { id: 'epico', label: 'Épico', icon: 'flame' },
+  { id: 'risa', label: 'Me reí', icon: 'laugh' },
+  { id: 'enojo', label: 'Me enojó', icon: 'angry' },
+  { id: 'shock', label: 'Shock', icon: 'zap' },
+  { id: 'ternura', label: 'Ternura', icon: 'sparkles' },
+  { id: 'aburrido', label: 'Aburrido', icon: 'meh' },
+];
+// Calificaciones guardadas con la versión anterior (emojis) se convierten a la nueva.
+const OLD_MOODS = { '😍': 'amor', '😭': 'llore', '🔥': 'epico', '😂': 'risa', '😡': 'enojo', '🤯': 'shock', '🥺': 'ternura', '😴': 'aburrido' };
+const moodOf = m => MOODS.find(x => x.id === (OLD_MOODS[m] || m));
+const GENRES = ['Romance', 'Fantasía', 'Acción', 'Aventura', 'Comedia', 'Drama', 'Romance histórico', 'Villana', 'Reencarnación', 'Regresión', 'Isekai', 'Realeza', 'Escolar', 'Oficina', 'Slice of life', 'Misterio', 'Suspenso', 'Psicológico', 'Terror', 'Sobrenatural', 'Artes marciales', 'Murim', 'Sistema / Juego', 'Ciencia ficción', 'Deportes', 'Música', 'BL', 'GL', 'Josei', 'Shoujo', 'Shounen', 'Seinen'];
 const BOOK_TYPES = ['libro', 'novela'];
 
 const $ = sel => document.querySelector(sel);
 const app = $('#app');
 let titles = [];
-const ui = { q: '', status: 'todos', type: 'todos', reader: 'todos', sort: localStorage.getItem('sort') || 'recent' };
+const ui = { q: '', status: 'todos', type: 'todos', reader: 'todos', genre: '', sort: localStorage.getItem('sort') || 'recent' };
 
 // ---------- utilidades ----------
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -37,7 +50,7 @@ const numOr = (v, d = 0) => { const n = parseFloat(v); return isNaN(n) ? d : n; 
 
 function hearts(value, cls = '') {
   let h = `<span class="hearts ${cls}">`;
-  for (let i = 1; i <= 5; i++) h += `<span class="h ${i <= Math.round(value) ? 'on' : ''}" data-v="${i}">♥</span>`;
+  for (let i = 1; i <= 5; i++) h += `<span class="h ${i <= Math.round(value) ? 'on' : ''}" data-v="${i}">${icon('heart')}</span>`;
   return h + '</span>';
 }
 function avgChapters(t) {
@@ -71,12 +84,12 @@ async function resizeImage(file, max = 900) {
 async function hydrateImages(root = document) {
   for (const el of root.querySelectorAll('img[data-img]')) {
     const url = await DB.imageUrl(el.dataset.img);
-    if (url) el.src = url; else el.replaceWith(Object.assign(document.createElement('div'), { className: el.dataset.ph || 'cover-ph', textContent: el.dataset.emoji || '🌸' }));
+    if (url) el.src = url; else el.replaceWith(Object.assign(document.createElement('div'), { className: el.dataset.ph || 'cover-ph', innerHTML: icon(el.dataset.icon || 'image') }));
   }
 }
 function coverHtml(t, cls = 'cover') {
-  const e = typeOf(t.type).emoji;
-  return t.coverId ? `<img class="${cls}" data-img="${t.coverId}" data-emoji="${e}" alt="">` : `<div class="cover-ph">${e}</div>`;
+  const e = typeOf(t.type).icon;
+  return t.coverId ? `<img class="${cls}" data-img="${t.coverId}" data-icon="${e}" alt="">` : `<div class="cover-ph">${icon(e)}</div>`;
 }
 
 // ---------- navegación ----------
@@ -93,7 +106,7 @@ $('#dSearch').onclick = () => {
 };
 $('#dTheme').onclick = () => {
   const now = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  localStorage.setItem('theme', now); applyTheme(); toast(now === 'dark' ? 'Modo oscuro 🌙' : 'Modo claro ☀️');
+  localStorage.setItem('theme', now); applyTheme(); toast(now === 'dark' ? 'Modo oscuro' : 'Modo claro');
 };
 window.addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', window.scrollY > 10), { passive: true });
 
@@ -103,9 +116,7 @@ function applyTheme() {
   const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelector('meta[name=theme-color]').content = dark ? '#150d19' : '#fbeff4';
-  $('#dTheme').innerHTML = dark
-    ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
-    : '<svg viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg>';
+  $('#dTheme').innerHTML = icon(dark ? 'sun' : 'moon');
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 const decor = () => localStorage.getItem('decor') || 'mascota';
@@ -120,7 +131,7 @@ async function applyBackground() {
   const d = document.createElement('div'); d.className = 'photo'; d.style.backgroundImage = `url("${url}")`;
   layer.appendChild(d);
 }
-const GREETINGS = ['¿Qué leemos hoy?', '¡Un capítulo más no hace daño!', 'Tus historias te esperan 💗', '¿Quién te hizo llorar hoy?', '¡No olvides tu marcador!'];
+const GREETINGS = ['¿Qué leemos hoy?', '¡Un capítulo más no hace daño!', 'Tus historias te esperan', '¿Quién te hizo llorar hoy?', '¡No olvides tu marcador!'];
 function heroHtml() {
   const reading = titles.filter(t => t.status === 'leyendo').length;
   const hello = titles.length ? `${reading ? `Estás leyendo ${reading} ${reading === 1 ? 'historia' : 'historias'}` : 'Elige qué leer'}` : '¡Bienvenida!';
@@ -129,13 +140,13 @@ function heroHtml() {
   if (decor() === 'collage' && ids.length) {
     return `<section class="home-hero">
       <h2 class="big-title">Mis Manhwas</h2><p class="hello">${hello}</p>
-      <div class="collage n${ids.length}">${ids.map(id => `<img class="ph" data-img="${id}" data-ph="ph cover-ph" data-emoji="🌸" alt="">`).join('')}
+      <div class="collage n${ids.length}">${ids.map(id => `<img class="ph" data-img="${id}" data-ph="ph cover-ph" data-icon="image" alt="">`).join('')}
         <div class="mini-mascot">${mascot('saluda', 64)}</div></div>${wave}</section>`;
   }
   const g = GREETINGS[new Date().getDate() % GREETINGS.length];
   return `<section class="home-hero">
     <h2 class="big-title">Mis Manhwas</h2><p class="hello">${hello}</p>
-    <div class="mascot-row"><div class="bubble">${titles.length ? g : '¡Hola! Soy Mochi. Agrega tu primer título con el botón ＋'}</div>${mascot(titles.length ? 'saluda' : 'feliz', 120)}</div>${wave}</section>`;
+    <div class="mascot-row"><div class="bubble">${titles.length ? g : '¡Hola! Soy Mochi. Agrega tu primer título con el botón +'}</div>${mascot(titles.length ? 'saluda' : 'feliz', 120)}</div>${wave}</section>`;
 }
 
 // Redibuja el inicio por detrás de la hoja de ajustes sin cerrarla.
@@ -174,29 +185,32 @@ function renderLibrary() {
     <div class="search-wrap"><input class="search" id="q" type="search" placeholder="Buscar por título, autor o género" value="${esc(ui.q)}"></div>
     <div class="chips" id="statusChips">
       <button class="chip ${ui.status === 'todos' ? 'on' : ''}" data-v="todos">Todos</button>
-      ${STATUSES.map(s => `<button class="chip ${ui.status === s.id ? 'on' : ''}" data-v="${s.id}">${s.emoji} ${s.label}</button>`).join('')}
+      ${STATUSES.map(s => `<button class="chip ${ui.status === s.id ? 'on' : ''}" data-v="${s.id}">${icon(s.icon)} ${s.label}</button>`).join('')}
     </div>
     <div class="chips" id="typeChips">
       <button class="chip ${ui.type === 'todos' ? 'on' : ''}" data-v="todos">Todo tipo</button>
-      ${TYPES.map(s => `<button class="chip ${ui.type === s.id ? 'on' : ''}" data-v="${s.id}">${s.emoji} ${s.label}</button>`).join('')}
+      ${TYPES.map(s => `<button class="chip ${ui.type === s.id ? 'on' : ''}" data-v="${s.id}">${icon(s.icon)} ${s.label}</button>`).join('')}
     </div>
     ${rs.length ? `<div class="chips" id="readerChips">
-      <button class="chip ${ui.reader === 'todos' ? 'on' : ''}" data-v="todos">👭 Todas</button>
+      <button class="chip ${ui.reader === 'todos' ? 'on' : ''}" data-v="todos">${icon('users')} Todas</button>
       ${rs.map(r => `<button class="chip ${ui.reader === r ? 'on' : ''}" data-v="${esc(r)}">${esc(r)}</button>`).join('')}
     </div>` : ''}
     <div class="toolbar">
       <span id="count"></span>
+      <div class="sorters"><select id="genre" aria-label="Género"><option value="">Todos los géneros</option>
+        ${[...new Set([...GENRES, ...titles.flatMap(t => t.genres || [])])].filter(g => titles.some(t => (t.genres || []).includes(g))).map(g => `<option ${ui.genre === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
       <select id="sort" aria-label="Ordenar">
         <option value="recent">Recientes</option>
         <option value="rating">Mejor calificados</option>
         <option value="name">Nombre (A-Z)</option>
         <option value="progress">Más avanzados</option>
         <option value="added">Agregados al último</option>
-      </select>
+      </select></div>
     </div>
     <div id="results"></div>`;
   $('#sort').value = ui.sort;
   $('#q').oninput = e => { ui.q = e.target.value; drawResults(); };
+  $('#genre').onchange = e => { ui.genre = e.target.value; drawResults(); };
   $('#sort').onchange = e => { ui.sort = e.target.value; localStorage.setItem('sort', ui.sort); drawResults(); };
   const chipGroup = (id, key) => {
     const g = $('#' + id); if (!g) return;
@@ -218,6 +232,7 @@ function drawResults() {
     (ui.status === 'todos' || t.status === ui.status) &&
     (ui.type === 'todos' || t.type === ui.type) &&
     (ui.reader === 'todos' || t.reader === ui.reader || t.reader === 'Ambas') &&
+    (!ui.genre || (t.genres || []).includes(ui.genre)) &&
     (!q || [t.name, t.author, ...(t.genres || [])].join(' ').toLowerCase().includes(q)));
   const by = {
     recent: (a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''),
@@ -230,7 +245,7 @@ function drawResults() {
   $('#count').textContent = `${list.length} ${list.length === 1 ? 'título' : 'títulos'}`;
   const box = $('#results');
   if (!titles.length) {
-    box.innerHTML = `<div class="empty"><p><b>Todavía no hay títulos</b></p><p>Toca el botón <b>＋</b> de abajo para agregar tu primer manhwa o libro.</p></div>`;
+    box.innerHTML = `<div class="empty"><p><b>Todavía no hay títulos</b></p><p>Toca el botón <b>+</b> de abajo para agregar tu primer manhwa o libro.</p></div>`;
     return;
   }
   if (!list.length) { box.innerHTML = `<div class="empty">${mascot('wow', 90)}<p>No encontré nada con esos filtros.</p></div>`; return; }
@@ -238,7 +253,7 @@ function drawResults() {
     const u = unit(t), r = t.rating || avgChapters(t);
     return `<article class="card" data-id="${t.id}">
       ${coverHtml(t)}
-      <span class="badge">${statusOf(t.status).emoji} ${statusOf(t.status).label}</span>
+      <span class="badge">${icon(statusOf(t.status).icon)} ${statusOf(t.status).label}</span>
       <div class="card-body">
         <div class="card-title">${esc(t.name)}</div>
         <div class="card-meta"><span>${u.short} ${t.current || 0}${t.total ? '/' + t.total : ''}</span>
@@ -253,7 +268,7 @@ function drawResults() {
       const t = titles.find(x => x.id === plus.dataset.plus);
       t.current = (t.current || 0) + 1;
       if (t.status === 'pendiente') t.status = 'leyendo';
-      await save(t); toast(`${unit(t).one} ${t.current} 💗`); drawResults(); return;
+      await save(t); toast(`${unit(t).one} ${t.current}`); drawResults(); return;
     }
     const card = e.target.closest('.card');
     if (card) go('#/t/' + card.dataset.id);
@@ -265,7 +280,7 @@ function drawResults() {
 function renderForm(t) {
   const isNew = !t;
   t = t ? structuredClone(t) : { id: uid(), type: 'manhwa', status: 'leyendo', name: '', author: '', genres: [], rating: 0, current: 0, total: '', unit: 'cap', link: '', notes: '', reader: '', chapters: [], bookmarks: [], characters: [], createdAt: today() };
-  setHeader(isNew ? 'Nuevo título ✿' : 'Editar título', true);
+  setHeader(isNew ? 'Nuevo título' : 'Editar título', true);
   $('#dock').hidden = true;
   let newCover = null, removeCover = false;
   const rs = readers();
@@ -273,22 +288,23 @@ function renderForm(t) {
     <form id="f" class="glass-form">
       <div class="field"><label>Portada</label>
         <div class="picker">
-          ${t.coverId ? `<img class="preview" id="cv" data-img="${t.coverId}" alt="">` : `<div class="preview" id="cv">🖼️</div>`}
+          ${t.coverId ? `<img class="preview" id="cv" data-img="${t.coverId}" alt="">` : `<div class="preview" id="cv">${icon('image')}</div>`}
           <div class="row" style="flex-direction:column;gap:8px">
-            <button type="button" class="btn small" id="pickCover">📷 Elegir de la galería</button>
+            <button type="button" class="btn small" id="pickCover">${icon('camera')} Elegir de la galería</button>
             <button type="button" class="btn small danger" id="rmCover" ${t.coverId ? '' : 'hidden'}>Quitar</button>
           </div>
           <input type="file" accept="image/*" id="coverFile">
         </div></div>
       <div class="field"><label>Título *</label><input name="name" required value="${esc(t.name)}" placeholder="Ej. Solo Leveling"></div>
       <div class="field"><label>Tipo</label><div class="seg" id="typeSeg">
-        ${TYPES.map(x => `<button type="button" data-v="${x.id}" class="${t.type === x.id ? 'on' : ''}">${x.emoji} ${x.label}</button>`).join('')}</div></div>
+        ${TYPES.map(x => `<button type="button" data-v="${x.id}" class="${t.type === x.id ? 'on' : ''}">${icon(x.icon)} ${x.label}</button>`).join('')}</div></div>
       <div class="field"><label>Estado</label><div class="seg" id="statusSeg">
-        ${STATUSES.map(x => `<button type="button" data-v="${x.id}" class="${t.status === x.id ? 'on' : ''}">${x.emoji} ${x.label}</button>`).join('')}</div></div>
+        ${STATUSES.map(x => `<button type="button" data-v="${x.id}" class="${t.status === x.id ? 'on' : ''}">${icon(x.icon)} ${x.label}</button>`).join('')}</div></div>
       ${rs.length ? `<div class="field"><label>¿Quién lo lee?</label><div class="seg" id="readerSeg">
         ${[...rs, 'Ambas'].map(x => `<button type="button" data-v="${esc(x)}" class="${t.reader === x ? 'on' : ''}">${esc(x)}</button>`).join('')}</div></div>` : ''}
       <div class="field"><label>Autor/a</label><input name="author" value="${esc(t.author)}"></div>
-      <div class="field"><label>Géneros (separados por coma)</label><input name="genres" value="${esc((t.genres || []).join(', '))}" placeholder="Romance, Fantasía, Acción"></div>
+      <div class="field"><label>Géneros</label><div class="seg genre-pick" id="genreSeg"></div>
+        <div class="row mt" style="gap:8px"><input id="newGenre" placeholder="Otro género..." style="flex:3"><button type="button" class="btn small" id="addGenre" style="flex:1">${icon('plus')} Agregar</button></div></div>
       <div class="field"><label>Llevar la cuenta por</label><div class="seg" id="unitSeg">
         <button type="button" data-v="cap" class="${t.unit !== 'pag' ? 'on' : ''}">Capítulos</button>
         <button type="button" data-v="pag" class="${t.unit === 'pag' ? 'on' : ''}">Páginas</button></div></div>
@@ -299,7 +315,7 @@ function renderForm(t) {
       <div class="field"><label>Calificación general</label><div id="rateBox">${hearts(t.rating, 'input')}</div></div>
       <div class="field"><label>Link para leer</label><input name="link" type="url" value="${esc(t.link)}" placeholder="https://..."></div>
       <div class="field"><label>Notas</label><textarea name="notes" placeholder="¿Qué te pareció? ¿Teorías?">${esc(t.notes)}</textarea></div>
-      <button class="btn primary block" type="submit">${isNew ? 'Guardar 💗' : 'Guardar cambios'}</button>
+      <button class="btn primary block" type="submit">${isNew ? 'Guardar' : 'Guardar cambios'}</button>
       ${isNew ? '' : '<button class="btn danger block mt" type="button" id="del">Eliminar título</button>'}
     </form>`;
   hydrateImages(app);
@@ -317,6 +333,28 @@ function renderForm(t) {
   };
   seg('typeSeg', 'type'); seg('statusSeg', 'status'); seg('readerSeg', 'reader'); seg('unitSeg', 'unit');
   bindHeartsInput($('#rateBox'), v => t.rating = v, () => t.rating);
+  // Géneros: opciones para tocar, más los que ya usas y los que agregues.
+  t.genres = [...(t.genres || [])];
+  const drawGenres = () => {
+    const used = titles.flatMap(x => x.genres || []);
+    const all = [...new Set([...GENRES, ...used, ...t.genres])];
+    $('#genreSeg').innerHTML = all.map(g => `<button type="button" data-g="${esc(g)}" class="${t.genres.includes(g) ? 'on' : ''}">${esc(g)}</button>`).join('');
+  };
+  drawGenres();
+  $('#genreSeg').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const g = b.dataset.g;
+    t.genres = t.genres.includes(g) ? t.genres.filter(x => x !== g) : [...t.genres, g];
+    b.classList.toggle('on');
+  };
+  const addGenre = () => {
+    const g = $('#newGenre').value.trim(); if (!g) return;
+    const match = [...GENRES, ...t.genres].find(x => x.toLowerCase() === g.toLowerCase()) || g;
+    if (!t.genres.includes(match)) t.genres.push(match);
+    $('#newGenre').value = ''; drawGenres();
+  };
+  $('#addGenre').onclick = addGenre;
+  $('#newGenre').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addGenre(); } };
   $('#pickCover').onclick = () => $('#coverFile').click();
   $('#coverFile').onchange = async e => {
     const file = e.target.files[0]; if (!file) return;
@@ -326,7 +364,7 @@ function renderForm(t) {
   };
   $('#rmCover').onclick = () => {
     newCover = null; removeCover = true;
-    const d = document.createElement('div'); d.className = 'preview'; d.id = 'cv'; d.textContent = '🖼️';
+    const d = document.createElement('div'); d.className = 'preview'; d.id = 'cv'; d.innerHTML = icon('image');
     $('#cv').replaceWith(d); $('#rmCover').hidden = true;
   };
   if (!isNew) $('#del').onclick = async () => {
@@ -343,7 +381,6 @@ function renderForm(t) {
     t.name = fd.get('name').trim();
     if (!t.name) return;
     t.author = fd.get('author').trim();
-    t.genres = fd.get('genres').split(',').map(s => s.trim()).filter(Boolean);
     t.current = numOr(fd.get('current'));
     t.total = fd.get('total') ? numOr(fd.get('total')) : '';
     t.link = fd.get('link').trim();
@@ -351,7 +388,7 @@ function renderForm(t) {
     if (newCover) { await DB.deleteImage(t.coverId); t.coverId = uid(); await DB.putImage(t.coverId, newCover); }
     else if (removeCover) { await DB.deleteImage(t.coverId); t.coverId = null; }
     await save(t);
-    toast(isNew ? '¡Agregado! 🌸' : 'Guardado ✓');
+    toast(isNew ? '¡Agregado!' : 'Guardado');
     if (isNew) location.replace('#/t/' + t.id); else history.back();
   };
 }
@@ -376,13 +413,13 @@ function renderDetail(t, tab) {
       ${coverHtml(t)}
       <div style="flex:1;min-width:0">
         <h2>${esc(t.name)}</h2>
-        <div class="sub">${t.author ? esc(t.author) + ' · ' : ''}${ty.emoji} ${ty.label}</div>
-        <span class="pill">${st.emoji} ${st.label}</span>${t.reader ? `<span class="pill">👤 ${esc(t.reader)}</span>` : ''}
+        <div class="sub">${t.author ? esc(t.author) + ' · ' : ''}${icon(ty.icon)} ${ty.label}</div>
+        <span class="pill">${icon(st.icon)} ${st.label}</span>${t.reader ? `<span class="pill">${icon('user')} ${esc(t.reader)}</span>` : ''}
         <div class="mt">${hearts(t.rating || avg)}</div>
-        ${avg ? `<div class="muted" style="font-size:.8rem;margin-top:4px">Promedio de capítulos: ${avg.toFixed(1)} ♥</div>` : ''}
+        ${avg ? `<div class="muted" style="font-size:.8rem;margin-top:4px">Promedio de capítulos: ${avg.toFixed(1)} de 5</div>` : ''}
         <div class="mt row" style="gap:8px">
-          <button class="btn small" id="edit">✏️ Editar</button>
-          ${t.link ? `<a class="btn small" style="text-decoration:none;text-align:center" href="${esc(t.link)}" target="_blank" rel="noopener">📖 Leer</a>` : ''}
+          <button class="btn small" id="edit">${icon('pencil')} Editar</button>
+          ${t.link ? `<a class="btn small" style="text-decoration:none;text-align:center" href="${esc(t.link)}" target="_blank" rel="noopener">${icon('external-link')} Leer</a>` : ''}
         </div>
       </div>
     </div>
@@ -402,7 +439,7 @@ function renderDetail(t, tab) {
   const step = async d => {
     t.current = Math.max(0, (t.current || 0) + d);
     if (d > 0 && t.status === 'pendiente') t.status = 'leyendo';
-    if (t.total && t.current >= t.total && t.status === 'leyendo') { t.status = 'terminado'; toast('¡Terminado! 🎉'); }
+    if (t.total && t.current >= t.total && t.status === 'leyendo') { t.status = 'terminado'; toast('¡Terminado!'); }
     await save(t); renderDetail(t, tab);
   };
   $('#minus').onclick = () => step(-1);
@@ -428,9 +465,9 @@ function tabSummary(t, body) {
       <div class="stat"><b>${(t.characters || []).length}</b><span>personajes</span></div>
     </div>
     ${t.genres?.length ? `<div>${t.genres.map(g => `<span class="pill">${esc(g)}</span>`).join('')}</div>` : ''}
-    ${lastBm ? `<div class="mt"><div class="section-title"><h3>🔖 Último marcador</h3></div>${bookmarkItem(t, lastBm)}</div>` : ''}
-    ${best ? `<div class="mt"><div class="section-title"><h3>🏆 Mejor ${unit(t).one.toLowerCase()}</h3></div>${chapterItem(t, best)}</div>` : ''}
-    ${favs.length ? `<div class="mt"><div class="section-title"><h3>💘 Favoritos</h3></div><div class="chars">${favs.map(charItem).join('')}</div></div>` : ''}
+    ${lastBm ? `<div class="mt"><div class="section-title"><h3>${icon('bookmark')} Último marcador</h3></div>${bookmarkItem(t, lastBm)}</div>` : ''}
+    ${best ? `<div class="mt"><div class="section-title"><h3>${icon('trophy')} Mejor ${unit(t).one.toLowerCase()}</h3></div>${chapterItem(t, best)}</div>` : ''}
+    ${favs.length ? `<div class="mt"><div class="section-title"><h3>${icon('heart')} Favoritos</h3></div><div class="chars">${favs.map(charItem).join('')}</div></div>` : ''}
     ${t.notes ? `<div class="notes-box">${esc(t.notes)}</div>` : ''}
     <p class="muted mt" style="font-size:.8rem">Agregado el ${fmtDate(t.createdAt)} · Actualizado el ${fmtDate(t.updatedAt)}</p>`;
   body.onclick = e => {
@@ -443,25 +480,25 @@ function tabSummary(t, body) {
 function chapterItem(t, c) {
   return `<div class="item" data-ch="${c.id}">
     <div class="ch">${unit(t).short}<b>${esc(c.num)}</b></div>
-    <div class="body">${hearts(c.rating)}${c.moods?.length ? `<div class="moods">${c.moods.join(' ')}</div>` : ''}
+    <div class="body">${hearts(c.rating)}${c.moods?.length ? `<div class="moods">${c.moods.map(moodOf).filter(Boolean).map(m => `<span class="mood-tag">${icon(m.icon)} ${m.label}</span>`).join('')}</div>` : ''}
       ${c.note ? `<div class="note">${esc(c.note)}</div>` : ''}<div class="date">${fmtDate(c.date)}</div></div></div>`;
 }
 function bookmarkItem(t, b) {
   const where = [b.chapter !== '' && b.chapter != null ? `${unit(t).short} ${esc(b.chapter)}` : '', b.page ? `pág./panel ${esc(b.page)}` : ''].filter(Boolean).join(' · ');
   return `<div class="item" data-bm="${b.id}">
-    ${b.imageId ? `<img class="thumb" data-img="${b.imageId}" data-ph="thumb" data-emoji="🔖" alt="">` : '<div class="ch">🔖</div>'}
+    ${b.imageId ? `<img class="thumb" data-img="${b.imageId}" data-ph="thumb" data-icon="bookmark" alt="">` : `<div class="ch">${icon('bookmark')}</div>`}
     <div class="body"><b>${where || 'Marcador'}</b>${b.note ? `<div class="note">${esc(b.note)}</div>` : ''}<div class="date">${fmtDate(b.date)}</div></div></div>`;
 }
 function charItem(c) {
   return `<div class="char" data-char="${c.id}">
-    ${c.imageId ? `<img class="avatar" data-img="${c.imageId}" data-ph="avatar" data-emoji="👤" alt="">` : '<div class="avatar">👤</div>'}
-    <div class="name">${c.fav ? '<span class="fav">♥</span> ' : ''}${esc(c.name)}</div>${c.role ? `<div class="role">${esc(c.role)}</div>` : ''}</div>`;
+    ${c.imageId ? `<img class="avatar" data-img="${c.imageId}" data-ph="avatar" data-icon="user" alt="">` : `<div class="avatar">${icon('user')}</div>`}
+    <div class="name">${c.fav ? `<span class="fav">${icon('heart', 'fill')}</span> ` : ''}${esc(c.name)}</div>${c.role ? `<div class="role">${esc(c.role)}</div>` : ''}</div>`;
 }
 
 function tabChapters(t, body) {
   const chs = [...(t.chapters || [])].sort((a, b) => numOr(b.num) - numOr(a.num));
   body.innerHTML = `
-    <div class="section-title"><h3>Calificación por ${unit(t).one.toLowerCase()}</h3><button class="btn small primary" id="addCh">＋ Calificar</button></div>
+    <div class="section-title"><h3>Calificación por ${unit(t).one.toLowerCase()}</h3><button class="btn small primary" id="addCh">${icon('plus')} Calificar</button></div>
     ${chs.length ? `<div class="list">${chs.map(c => chapterItem(t, c)).join('')}</div>`
       : `<div class="empty">${mascot('lee', 100)}<p>Califica cada ${unit(t).one.toLowerCase()} con corazones, emociones y una nota.</p></div>`}`;
   $('#addCh').onclick = () => chapterSheet(t, null);
@@ -471,7 +508,7 @@ function tabChapters(t, body) {
 function tabBookmarks(t, body) {
   const bms = [...(t.bookmarks || [])].sort((a, b) => b.date.localeCompare(a.date));
   body.innerHTML = `
-    <div class="section-title"><h3>Dónde me quedé</h3><button class="btn small primary" id="addBm">＋ Marcador</button></div>
+    <div class="section-title"><h3>Dónde me quedé</h3><button class="btn small primary" id="addBm">${icon('plus')} Marcador</button></div>
     ${bms.length ? `<div class="list">${bms.map(b => bookmarkItem(t, b)).join('')}</div>`
       : `<div class="empty">${mascot('duerme', 100)}<p>Guarda el ${unit(t).one.toLowerCase()}, la página o el panel donde te quedaste, con una captura si quieres.</p></div>`}`;
   $('#addBm').onclick = () => bookmarkSheet(t, null);
@@ -481,7 +518,7 @@ function tabBookmarks(t, body) {
 function tabCharacters(t, body) {
   const cs = [...(t.characters || [])].sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || a.name.localeCompare(b.name, 'es'));
   body.innerHTML = `
-    <div class="section-title"><h3>Personajes</h3><button class="btn small primary" id="addChar">＋ Personaje</button></div>
+    <div class="section-title"><h3>Personajes</h3><button class="btn small primary" id="addChar">${icon('plus')} Personaje</button></div>
     ${cs.length ? `<div class="chars">${cs.map(charItem).join('')}</div>`
       : `<div class="empty">${mascot('saluda', 100)}<p>Agrega a tus personajes con su foto de la galería.</p></div>`}`;
   $('#addChar').onclick = () => characterSheet(t, null);
@@ -514,7 +551,7 @@ function imagePicker(s, currentId, round) {
   };
   rm.onclick = () => {
     state.blob = null; state.remove = true;
-    const d = document.createElement('div'); d.className = pv.className.replace(/\s*$/, ''); d.textContent = round ? '👤' : '🖼️';
+    const d = document.createElement('div'); d.className = pv.className.replace(/\s*$/, ''); d.innerHTML = icon(round ? 'user' : 'image');
     s.querySelector('.preview').replaceWith(d); rm.hidden = true;
   };
   state.commit = async () => {
@@ -526,22 +563,22 @@ function imagePicker(s, currentId, round) {
 }
 const pickerHtml = (id, round, label) => `
   <div class="field"><label>${label}</label><div class="picker">
-    ${id ? `<img class="preview ${round ? 'round' : ''}" data-img="${id}" data-ph="preview ${round ? 'round' : ''}" data-emoji="🖼️" alt="">` : `<div class="preview ${round ? 'round' : ''}">${round ? '👤' : '🖼️'}</div>`}
+    ${id ? `<img class="preview ${round ? 'round' : ''}" data-img="${id}" data-ph="preview ${round ? 'round' : ''}" data-icon="image" alt="">` : `<div class="preview ${round ? 'round' : ''}">${icon(round ? 'user' : 'image')}</div>`}
     <div style="display:flex;flex-direction:column;gap:8px">
-      <button type="button" class="btn small" data-pick>📷 Elegir de la galería</button>
+      <button type="button" class="btn small" data-pick>${icon('camera')} Elegir de la galería</button>
       <button type="button" class="btn small danger" data-rm ${id ? '' : 'hidden'}>Quitar</button>
     </div><input type="file" accept="image/*"></div></div>`;
 
 function chapterSheet(t, c) {
   const isNew = !c, u = unit(t);
-  c = c ? { ...c, moods: [...(c.moods || [])] } : { id: uid(), num: (t.current || 0) || 1, rating: 0, moods: [], note: '', date: today() };
+  c = c ? { ...c, moods: (c.moods || []).map(m => OLD_MOODS[m] || m) } : { id: uid(), num: (t.current || 0) || 1, rating: 0, moods: [], note: '', date: today() };
   const s = openSheet(`
     <h3>${isNew ? 'Calificar' : 'Editar'} ${u.one.toLowerCase()}</h3>
     <form id="cf">
       <div class="field"><label>${u.one} #</label><input name="num" type="number" inputmode="decimal" step="any" min="0" value="${esc(c.num)}" required></div>
       <div class="field"><label>¿Cuánto te gustó?</label><div id="crate">${hearts(c.rating, 'input')}</div></div>
       <div class="field"><label>¿Cómo te hizo sentir?</label><div class="seg mood-pick" id="moods">
-        ${MOODS.map(m => `<button type="button" class="${c.moods.includes(m) ? 'on' : ''}">${m}</button>`).join('')}</div></div>
+        ${MOODS.map(m => `<button type="button" data-m="${m.id}" class="${c.moods.includes(m.id) ? 'on' : ''}">${icon(m.icon)} ${m.label}</button>`).join('')}</div></div>
       <div class="field"><label>Detalle de la calificación</label><textarea name="note" placeholder="Lo que pasó, lo que te gustó o no...">${esc(c.note)}</textarea></div>
       ${isNew ? `<label class="muted" style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" name="adv" checked> Actualizar "me quedé en" a este ${u.one.toLowerCase()}</label>` : ''}
       <button class="btn primary block" type="submit">Guardar</button>
@@ -550,7 +587,7 @@ function chapterSheet(t, c) {
   bindHeartsInput(s.querySelector('#crate'), v => c.rating = v, () => c.rating);
   s.querySelector('#moods').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    const m = b.textContent; b.classList.toggle('on');
+    const m = b.dataset.m; b.classList.toggle('on');
     c.moods = c.moods.includes(m) ? c.moods.filter(x => x !== m) : [...c.moods, m];
   };
   if (!isNew) s.querySelector('#cdel').onclick = async () => {
@@ -566,7 +603,7 @@ function chapterSheet(t, c) {
     if (dup && !confirm(`Ya calificaste el ${u.one.toLowerCase()} ${c.num}. ¿Reemplazarlo?`)) return;
     t.chapters = [...others.filter(x => x !== dup), c];
     if (fd.get('adv') && c.num > (t.current || 0)) t.current = c.num;
-    await save(t); toast('Guardado 💗'); render();
+    await save(t); toast('Guardado'); render();
   };
 }
 
@@ -601,7 +638,7 @@ function bookmarkSheet(t, b) {
     if (isNew) b.date = today();
     t.bookmarks = [...t.bookmarks.filter(x => x.id !== b.id), b];
     if (fd.get('adv') && b.chapter !== '') t.current = b.chapter;
-    await save(t); toast('Marcador guardado 🔖'); render();
+    await save(t); toast('Marcador guardado'); render();
   };
 }
 
@@ -616,7 +653,7 @@ function characterSheet(t, c) {
       <div class="field"><label>Rol</label><input name="role" list="roles" value="${esc(c.role)}" placeholder="Protagonista, villano, interés amoroso...">
         <datalist id="roles"><option>Protagonista</option><option>Interés amoroso</option><option>Villano/a</option><option>Secundario/a</option><option>Mejor amigo/a</option></datalist></div>
       <div class="field"><label>Notas</label><textarea name="note" placeholder="Lo que amas (u odias) de este personaje">${esc(c.note)}</textarea></div>
-      <label class="muted" style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" name="fav" ${c.fav ? 'checked' : ''}> 💘 Es de mis favoritos</label>
+      <label class="muted" style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" name="fav" ${c.fav ? 'checked' : ''}> Es de mis favoritos/label>
       <button class="btn primary block" type="submit">Guardar</button>
       ${isNew ? '' : '<button class="btn danger block mt" type="button" id="pdel">Eliminar</button>'}
     </form>`);
@@ -633,7 +670,7 @@ function characterSheet(t, c) {
     c.role = fd.get('role').trim(); c.note = fd.get('note'); c.fav = !!fd.get('fav');
     c.imageId = await pic.commit();
     t.characters = [...t.characters.filter(x => x.id !== c.id), c];
-    await save(t); toast('Personaje guardado ✨'); render();
+    await save(t); toast('Personaje guardado'); render();
   };
 }
 
@@ -641,12 +678,12 @@ function characterSheet(t, c) {
 function openSettings() {
   const theme = localStorage.getItem('theme') || 'auto';
   const s = openSheet(`
-    <h3>Ajustes ⚙︎</h3>
+    <h3>Ajustes</h3>
     <div class="field"><label>Tema</label><div class="seg" id="themeSeg">
-      ${[['light', '☀️ Claro'], ['dark', '🌙 Oscuro'], ['auto', '📱 Como el celular']].map(([v, l]) => `<button type="button" data-v="${v}" class="${theme === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      ${[['light', 'sun', 'Claro'], ['dark', 'moon', 'Oscuro'], ['auto', 'smartphone', 'Como el celular']].map(([v, ic, l]) => `<button type="button" data-v="${v}" class="${theme === v ? 'on' : ''}">${icon(ic)} ${l}</button>`).join('')}</div></div>
     <div class="field"><label>Decoración de inicio</label><div class="seg" id="decorSeg">
-      <button type="button" data-v="mascota" class="${decor() === 'mascota' ? 'on' : ''}">🍡 Mochi, la mascota</button>
-      <button type="button" data-v="collage" class="${decor() === 'collage' ? 'on' : ''}">🖼️ Collage de mi protagonista</button></div></div>
+      <button type="button" data-v="mascota" class="${decor() === 'mascota' ? 'on' : ''}">${icon('sparkles')} Mochi, la mascota</button>
+      <button type="button" data-v="collage" class="${decor() === 'collage' ? 'on' : ''}">${icon('image')} Collage de mi protagonista</button></div></div>
     <div id="collageBox" ${decor() === 'collage' ? '' : 'hidden'}>
       <p class="muted" style="font-size:.85rem;margin:0 0 8px">Elige hasta 6 imágenes de tu galería. La primera también se usa como fondo difuminado.</p>
       <div class="collage-pick" id="collagePick"></div>
@@ -660,7 +697,7 @@ function openSettings() {
     <div class="row"><button class="btn" id="exp">⬇️ Descargar copia</button><button class="btn" id="imp">⬆️ Cargar copia</button></div>
     <input type="file" id="impFile" accept=".json,application/json" hidden>
     <button class="btn danger block mt" id="wipe">Borrar todo</button>
-    <div style="text-align:center;margin-top:18px">${mascot('feliz', 70)}<p class="muted" style="font-size:.75rem;margin:4px 0 0">Hecho con 💗 para dos lectoras</p></div>`);
+    <div style="text-align:center;margin-top:18px">${mascot('feliz', 70)}<p class="muted" style="font-size:.75rem;margin:4px 0 0">Hecho con cariño para dos lectoras</p></div>`);
   s.querySelector('#themeSeg').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     localStorage.setItem('theme', b.dataset.v); applyTheme();
@@ -675,8 +712,8 @@ function openSettings() {
   };
   const drawCollage = async () => {
     const ids = collageIds(), box = s.querySelector('#collagePick');
-    box.innerHTML = ids.map(id => `<div class="slot"><img data-img="${id}" alt=""><button class="x" data-x="${id}" aria-label="Quitar">✕</button></div>`).join('')
-      + (ids.length < 6 ? '<div class="slot" id="addSlot">＋</div>' : '');
+    box.innerHTML = ids.map(id => `<div class="slot"><img data-img="${id}" alt=""><button class="x" data-x="${id}" aria-label="Quitar">${icon('x')}</button></div>`).join('')
+      + (ids.length < 6 ? `<div class="slot" id="addSlot">${icon('plus')}</div>` : '');
     await hydrateImages(box);
     box.onclick = async e => {
       const x = e.target.closest('[data-x]');
@@ -700,7 +737,7 @@ function openSettings() {
   drawCollage();
   s.querySelector('#saveRd').onclick = () => {
     const v = s.querySelector('#rd').value.split(',').map(x => x.trim()).filter(Boolean);
-    localStorage.setItem('readers', JSON.stringify(v)); ui.reader = 'todos'; toast('Guardado ✓'); render();
+    localStorage.setItem('readers', JSON.stringify(v)); ui.reader = 'todos'; toast('Guardado'); render();
   };
   s.querySelector('#exp').onclick = exportBackup;
   s.querySelector('#imp').onclick = () => s.querySelector('#impFile').click();
@@ -740,12 +777,15 @@ async function importBackup(file) {
     titles = await DB.allTitles();
     if (!collageIds().length && data.collage?.length) { localStorage.setItem('collage', JSON.stringify(data.collage)); localStorage.setItem('decor', data.decor || 'collage'); applyBackground(); }
     if (!localStorage.getItem('readers') && data.readers) localStorage.setItem('readers', JSON.stringify(data.readers));
-    toast(`Copia cargada: ${added} títulos 💗`); go(''); render();
+    toast(`Copia cargada: ${added} títulos`); go(''); render();
   } catch (e) { alert('Ese archivo no parece una copia de Mis Manhwas.'); }
 }
 
 // ---------- inicio ----------
 (async () => {
+  $('#backBtn').innerHTML = icon('chevron-left');
+  $('#dHome').innerHTML = icon('house'); $('#dSearch').innerHTML = icon('search');
+  $('#fab').innerHTML = icon('plus'); $('#menuBtn').innerHTML = icon('settings');
   applyTheme(); applyBackground();
   titles = (await DB.allTitles()).map(t => ({ chapters: [], bookmarks: [], characters: [], genres: [], ...t }));
   render();

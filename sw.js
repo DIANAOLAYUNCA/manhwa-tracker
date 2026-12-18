@@ -1,5 +1,5 @@
-const CACHE = 'mis-manhwas-v2';
-const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'db.js', 'mascot.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'mis-manhwas-v3';
+const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'db.js', 'mascot.js', 'icons.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
