@@ -246,3 +246,35 @@ form.glass-form { background: var(--glass); border: 1px solid var(--glass-line);
 .muted { color: var(--muted); }
 .mt { margin-top: 14px; }
 .topbar[hidden], .dock[hidden] { display: none; }
+
+/* ---------- íconos (Lucide) ---------- */
+.i { width: 1.1em; height: 1.1em; vertical-align: -0.18em; flex: none; }
+.i.fill { fill: currentColor; }
+.chip .i, .seg .i, .btn .i, .pill .i, .badge .i { margin-right: 3px; }
+.dock .i { width: 24px; height: 24px; vertical-align: 0; }
+.dock .add .i { width: 30px; height: 30px; stroke-width: 2.6; }
+.icon-btn .i { width: 22px; height: 22px; vertical-align: 0; }
+.icon-btn { display: grid; place-items: center; }
+.icon-btn[hidden] { display: grid; visibility: hidden; }
+.hearts .h { display: inline-grid; }
+.hearts .h .i { width: 1em; height: 1em; fill: currentColor; stroke: none; }
+.hearts.input .h { font-size: 2.1rem; }
+.cover-ph .i { width: 42%; height: auto; opacity: .55; color: var(--pink2); stroke-width: 1.5; }
+.picker .preview .i, .avatar .i, .collage-pick .slot .i { width: 40%; height: auto; opacity: .6; stroke-width: 1.6; }
+.item .ch .i { width: 22px; height: 22px; }
+.section-title h3 .i { color: var(--pink); }
+.moods { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.mood-tag { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; background: var(--glass-strong); color: var(--pink2); font-size: .75rem; font-weight: 800; }
+.mood-tag .i { width: 14px; height: 14px; }
+.mood-pick button { font-size: .85rem; padding: 7px 12px; display: inline-flex; align-items: center; gap: 4px; }
+.genre-pick { max-height: 190px; overflow-y: auto; padding: 2px; }
+.genre-pick button { font-size: .82rem; padding: 6px 11px; }
+.collage-pick .slot .x { display: grid; place-items: center; }
+.collage-pick .slot .x .i { width: 14px; height: 14px; }
+.toolbar { flex-wrap: wrap; }
+.sorters { display: flex; gap: 8px; flex: 1 1 100%; }
+.sorters select { flex: 1; min-width: 0; border-radius: 999px; padding: 8px 12px; font-weight: 700; color: var(--text); background: var(--glass); border: 1px solid var(--glass-line); }
+.sorters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.sorters select { width: 100%; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.btn .i { margin-right: 0; }

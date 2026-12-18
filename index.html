@@ -20,22 +20,23 @@
 <body>
   <div class="bg-layer" id="bgLayer"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
   <header class="topbar" id="topbar">
-    <button class="icon-btn" id="backBtn" aria-label="Volver" hidden>‹</button>
+    <button class="icon-btn" id="backBtn" aria-label="Volver" hidden></button>
     <h1 id="pageTitle"></h1>
     <button class="icon-btn" id="shareBtn" aria-label="" hidden></button>
   </header>
   <main id="app"></main>
   <nav class="dock" id="dock">
-    <button id="dHome" aria-label="Inicio"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></button>
-    <button id="dSearch" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
-    <button class="add" id="fab" aria-label="Agregar título">＋</button>
-    <button id="dTheme" aria-label="Cambiar tema"><svg viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg></button>
-    <button id="menuBtn" aria-label="Ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <button id="dHome" aria-label="Inicio"></button>
+    <button id="dSearch" aria-label="Buscar"></button>
+    <button class="add" id="fab" aria-label="Agregar título"></button>
+    <button id="dTheme" aria-label="Cambiar tema"></button>
+    <button id="menuBtn" aria-label="Ajustes"></button>
   </nav>
   <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
   <section class="sheet" id="sheet" hidden aria-modal="true" role="dialog"></section>
   <div class="toast" id="toast" hidden></div>
   <script src="db.js"></script>
+  <script src="icons.js"></script>
   <script src="mascot.js"></script>
   <script src="app.js"></script>
 </body>
