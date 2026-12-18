@@ -128,7 +128,7 @@ function applyTheme() {
   const pref = localStorage.getItem('theme') || 'auto';
   const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name=theme-color]').content = dark ? '#150d19' : '#fbeff4';
+  document.querySelector('meta[name=theme-color]').content = dark ? '#141011' : '#fbf5ed';
   $('#dTheme').innerHTML = icon(dark ? 'sun' : 'moon');
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
@@ -159,7 +159,7 @@ function heroHtml() {
   const g = GREETINGS[new Date().getDate() % GREETINGS.length];
   return `<section class="home-hero">
     <h2 class="big-title">Mis Manhwas</h2><p class="hello">${hello}</p>${Sync.configured ? `<button class="sync-pill pill" id="syncPill">${syncPillHtml()}</button>` : ''}
-    <div class="mascot-row"><div class="bubble">${titles.length ? g : '¡Hola! Soy Mochi. Agrega tu primer título con el botón +'}</div>${mascot(titles.length ? 'saluda' : 'feliz', 120)}</div>${wave}</section>`;
+    <div class="mascot-row"><div class="bubble">${titles.length ? g : '¡Hola! Somos tus perritos lectores. Agrega tu primer título con el botón +'}</div>${mascot(titles.length ? 'saluda' : 'feliz', 120)}</div>${wave}</section>`;
 }
 
 // Redibuja el inicio por detrás de la hoja de ajustes sin cerrarla.
@@ -978,7 +978,7 @@ function openSettings() {
     <div class="field"><label>Tema</label><div class="seg" id="themeSeg">
       ${[['light', 'sun', 'Claro'], ['dark', 'moon', 'Oscuro'], ['auto', 'smartphone', 'Como el celular']].map(([v, ic, l]) => `<button type="button" data-v="${v}" class="${theme === v ? 'on' : ''}">${icon(ic)} ${l}</button>`).join('')}</div></div>
     <div class="field"><label>Decoración de inicio</label><div class="seg" id="decorSeg">
-      <button type="button" data-v="mascota" class="${decor() === 'mascota' ? 'on' : ''}">${icon('sparkles')} Mochi, la mascota</button>
+      <button type="button" data-v="mascota" class="${decor() === 'mascota' ? 'on' : ''}">${icon('heart')} Los perritos</button>
       <button type="button" data-v="collage" class="${decor() === 'collage' ? 'on' : ''}">${icon('image')} Collage de mi protagonista</button></div></div>
     <div id="collageBox" ${decor() === 'collage' ? '' : 'hidden'}>
       <p class="muted" style="font-size:.85rem;margin:0 0 8px">Elige hasta 6 imágenes de tu galería. La primera también se usa como fondo difuminado.</p>
