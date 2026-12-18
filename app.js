@@ -203,6 +203,11 @@ $('#dTheme').onclick = () => {
 window.addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', window.scrollY > 10), { passive: true });
 
 // ---------- tema y decoración ----------
+// Letra de los títulos grandes (Pacifico, Sarina o Shrikhand; Open Sans si se quiere sencilla).
+const FONTS = [['Pacifico', 'Pacifico'], ['Sarina', 'Sarina'], ['Shrikhand', 'Shrikhand'], ['Open Sans', 'Sencilla']];
+const titleFont = () => localStorage.getItem('titleFont') || 'Pacifico';
+function applyFont() { document.documentElement.style.setProperty('--font-display', `"${titleFont()}", "Open Sans", cursive`); }
+applyFont();
 function applyTheme() {
   const pref = localStorage.getItem('theme') || 'auto';
   const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -1339,6 +1344,8 @@ function openSettings() {
     <h3>Ajustes</h3>
     <div class="field"><label>Tema</label><div class="seg" id="themeSeg">
       ${[['light', 'sun', 'Claro'], ['dark', 'moon', 'Oscuro'], ['auto', 'smartphone', 'Como el celular']].map(([v, ic, l]) => `<button type="button" data-v="${v}" class="${theme === v ? 'on' : ''}">${icon(ic)} ${l}</button>`).join('')}</div></div>
+    <div class="field"><label>Letra de los títulos</label><div class="seg font-pick" id="fontSeg">
+      ${FONTS.map(([f, l]) => `<button type="button" data-v="${f}" class="${titleFont() === f ? 'on' : ''}" style="font-family:'${f}','Open Sans';font-weight:${f === 'Open Sans' ? 800 : 400}">${l}</button>`).join('')}</div></div>
     <div class="field"><label>Decoración de inicio</label><div class="seg" id="decorSeg">
       <button type="button" data-v="mascota" class="${decor() === 'mascota' ? 'on' : ''}">${icon('heart')} Los perritos</button>
       <button type="button" data-v="collage" class="${decor() === 'collage' ? 'on' : ''}">${icon('image')} Collage de mi protagonista</button></div></div>
@@ -1361,6 +1368,11 @@ function openSettings() {
     const b = e.target.closest('button'); if (!b) return;
     localStorage.setItem('theme', b.dataset.v); applyTheme();
     s.querySelectorAll('#themeSeg button').forEach(x => x.classList.toggle('on', x === b));
+  };
+  s.querySelector('#fontSeg').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    localStorage.setItem('titleFont', b.dataset.v); applyFont();
+    s.querySelectorAll('#fontSeg button').forEach(x => x.classList.toggle('on', x === b));
   };
   s.querySelector('#decorSeg').onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
