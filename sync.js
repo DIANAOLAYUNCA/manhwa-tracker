@@ -50,7 +50,27 @@ const Sync = (() => {
   }
 
   // ---------- bajar ----------
+  // Cada cuenta deja una fila "persona:<id>" con su nombre, así la app conoce a las dos
+  // lectoras sin tener que escribir los nombres a mano.
+  const isPerson = id => String(id).startsWith('persona:');
+  const getPeople = () => JSON.parse(localStorage.getItem('people') || '{}');
+  function applyPerson(row) {
+    const people = getPeople(), id = row.id.slice(8), name = row.borrado ? null : row.data?.name;
+    if ((people[id] || null) === name) return false;
+    if (name) people[id] = name; else delete people[id];
+    localStorage.setItem('people', JSON.stringify(people));
+    return true;
+  }
+  async function announce() {
+    const name = userName(); if (!name) return;
+    const people = getPeople();
+    if (people[user.id] === name && localStorage.getItem('announced') === user.id) return;
+    const { error } = await client.from('titulos').upsert({ id: 'persona:' + user.id, data: { id: 'persona:' + user.id, persona: true, name }, borrado: false, actualizado: new Date().toISOString() });
+    if (error) throw error;
+    people[user.id] = name; localStorage.setItem('people', JSON.stringify(people)); localStorage.setItem('announced', user.id);
+  }
   async function applyRow(row) {
+    if (isPerson(row.id)) return applyPerson(row);
     const local = (await DB.allTitles()).find(x => x.id === row.id);
     if (row.borrado) {
       if (local) { for (const id of imageIdsOf(local)) await DB.deleteImage(id); await DB.deleteTitle(row.id); return true; }
@@ -121,6 +141,7 @@ const Sync = (() => {
           for (const t of await DB.allTitles()) { t._dirty = true; await DB.putTitle(t); }
           localStorage.setItem(key, user.id);
         }
+        await announce();
         await push();
         const changed = await pull();
         const last = new Date().toISOString();
@@ -186,6 +207,9 @@ const Sync = (() => {
     configured,
     get user() { return user; },
     get name() { return userName(); },
+    get people() { return Object.values(getPeople()); },
+    get client() { return client; },
+    async token() { const { data } = await client.auth.getSession(); return data.session?.access_token || ''; },
     get status() { return status; },
     onStatus: fn => { listeners.add(fn); return () => listeners.delete(fn); },
     async init() { if (client) { const { data } = await client.auth.getSession(); await onSession(data.session); } },
