@@ -38,7 +38,7 @@ const DAY_NAMES = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viern
 const $ = sel => document.querySelector(sel);
 const app = $('#app');
 let titles = [];
-const ui = { q: '', status: 'todos', type: 'todos', reader: 'todos', genre: '', sort: localStorage.getItem('sort') || 'recent' };
+const ui = { q: '', status: 'todos', type: 'todos', reader: 'todos', genre: '', emi: 'todos', sort: localStorage.getItem('sort') || 'recent' };
 
 // ---------- utilidades ----------
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -202,7 +202,7 @@ function applyTheme() {
   const pref = localStorage.getItem('theme') || 'auto';
   const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name=theme-color]').content = dark ? '#15110e' : '#fbf5ed';
+  document.querySelector('meta[name=theme-color]').content = dark ? '#000000' : '#ffffff';
   $('#dTheme').innerHTML = icon(dark ? 'sun' : 'moon');
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
@@ -303,9 +303,10 @@ function activeFilters() {
   if (ui.type !== 'todos') f.push(['type', typeOf(ui.type).label]);
   if (ui.reader !== 'todos') f.push(['reader', ui.reader]);
   if (ui.genre) f.push(['genre', ui.genre]);
+  if (ui.emi !== 'todos') f.push(['emi', ui.emi === 'emision' ? 'En emisión' : 'Completos']);
   return f;
 }
-const FILTER_RESET = { status: 'todos', type: 'todos', reader: 'todos', genre: '' };
+const FILTER_RESET = { status: 'todos', type: 'todos', reader: 'todos', genre: '', emi: 'todos' };
 
 function renderLibrary() {
   setHeader('', false);
@@ -352,12 +353,13 @@ async function plusOne(id) {
 function openFilters() {
   const rs = readers();
   const genres = [...new Set([...GENRES, ...titles.flatMap(t => t.genres || [])])].filter(g => titles.some(t => (t.genres || []).includes(g)));
-  const draft = { status: ui.status, type: ui.type, reader: ui.reader, genre: ui.genre, sort: ui.sort };
+  const draft = { status: ui.status, type: ui.type, reader: ui.reader, genre: ui.genre, emi: ui.emi, sort: ui.sort };
   const group = (key, opts) => `<div class="seg" data-key="${key}">${opts.map(([v, l, ic]) => `<button type="button" data-v="${esc(v)}" class="${draft[key] === v ? 'on' : ''}">${ic ? icon(ic) + ' ' : ''}${esc(l)}</button>`).join('')}</div>`;
   const s = openSheet(`
     <h3>Filtrar y ordenar</h3>
     <div class="field"><label>Ordenar por</label>${group('sort', SORTS)}</div>
     <div class="field"><label>Estado</label>${group('status', [['todos', 'Todos'], ...STATUSES.map(x => [x.id, x.label, x.icon])])}</div>
+    <div class="field"><label>Publicación</label>${group('emi', [['todos', 'Todos'], ['emision', 'En emisión', 'radio'], ['completo', 'Completos', 'flag']])}</div>
     <div class="field"><label>Tipo</label>${group('type', [['todos', 'Todos'], ...TYPES.map(x => [x.id, x.label, x.icon])])}</div>
     ${rs.length ? `<div class="field"><label>Quién lo lee</label>${group('reader', [['todos', 'Todas', 'users'], ...rs.map(r => [r, r])])}</div>` : ''}
     ${genres.length ? `<div class="field"><label>Género</label>${group('genre', [['', 'Todos'], ...genres.map(g => [g, g])])}</div>` : ''}
@@ -378,6 +380,7 @@ function matches(t, f) {
   const q = (f.q || '').trim().toLowerCase();
   return (f.status === 'todos' || prog(t).status === f.status) &&
     (f.type === 'todos' || t.type === f.type) &&
+    (!f.emi || f.emi === 'todos' || (f.emi === 'emision') === !!t.emision) &&
     (f.reader === 'todos' || t.reader === f.reader || t.reader === 'Ambas') &&
     (!f.genre || (t.genres || []).includes(f.genre)) &&
     (!q || [t.name, t.author, ...(t.genres || [])].join(' ').toLowerCase().includes(q));
@@ -412,7 +415,7 @@ function drawResults() {
       <span class="badge">${icon(statusOf(p.status).icon)} ${statusOf(p.status).label}</span>
       <div class="card-body">
         <div class="card-title">${esc(t.name)}</div>
-        <div class="card-meta"><span>${u.short} ${p.current || 0}${t.total ? '/' + t.total : ''}</span>${r ? hearts(r) : ''}</div>
+        <div class="card-meta"><span>${u.short} ${p.current || 0}${t.total ? '/' + t.total : ''}${t.emision ? ` <span class="emi" title="En emisión">${icon('radio')}</span>` : ''}</span>${r ? hearts(r) : ''}</div>
         ${atEnd(t) ? `<div class="plus1 wide done">${icon('circle-check')} Completo</div>` : `<button class="plus1 wide" data-plus="${t.id}" aria-label="Sumar un ${u.one.toLowerCase()}">${icon('plus')} 1 ${u.one.toLowerCase()}</button>`}
       </div></article>`;
   }).join('')}</div>`;
@@ -428,7 +431,7 @@ function drawResults() {
 // ---------- formulario de título ----------
 function renderForm(t) {
   const isNew = !t;
-  t = t ? structuredClone(t) : { id: uid(), type: 'manhwa', name: '', author: '', genres: [], total: '', unit: 'cap', link: '', notes: '', reader: '', chapters: [], bookmarks: [], characters: [], createdAt: today(), addedBy: Sync.user ? Sync.name : '' };
+  t = t ? structuredClone(t) : { id: uid(), type: 'manhwa', name: '', author: '', genres: [], total: '', emision: true, unit: 'cap', link: '', notes: '', reader: '', chapters: [], bookmarks: [], characters: [], createdAt: today(), addedBy: Sync.user ? Sync.name : '' };
   // Estado, "voy en" y calificación son solo tuyos; lo demás lo comparten.
   const p = isNew ? { current: 0, status: 'leyendo', rating: 0 } : { ...prog(t) };
   setHeader(isNew ? 'Nuevo título' : 'Editar título', true);
@@ -459,9 +462,12 @@ function renderForm(t) {
       <div class="field"><label>Llevar la cuenta por</label><div class="seg" id="unitSeg">
         <button type="button" data-v="cap" class="${t.unit !== 'pag' ? 'on' : ''}">Capítulos</button>
         <button type="button" data-v="pag" class="${t.unit === 'pag' ? 'on' : ''}">Páginas</button></div></div>
+      <div class="field"><label>Publicación</label><div class="seg" id="emiSeg">
+        <button type="button" data-v="1" class="${t.emision ? 'on' : ''}">${icon('radio')} En emisión</button>
+        <button type="button" data-v="0" class="${t.emision ? '' : 'on'}">${icon('flag')} Completo</button></div></div>
       <div class="row">
         <div class="field"><label id="curLbl">Voy en</label><input name="current" type="number" inputmode="numeric" min="0" ${t.total ? `max="${t.total}"` : ''} value="${p.current || 0}"></div>
-        <div class="field"><label>Total (si sabes)</label><input name="total" type="number" inputmode="numeric" min="0" value="${esc(t.total)}"></div>
+        <div class="field" id="totField" ${t.emision ? 'hidden' : ''}><label>Total (si sabes)</label><input name="total" type="number" inputmode="numeric" min="0" value="${esc(t.total)}"></div>
       </div>
       <div class="field"><label>${icon('calendar-days')} Días en que sale capítulo nuevo</label><div class="seg days-pick" id="diasSeg">
         ${DAYS.map(([n, l]) => `<button type="button" data-d="${n}" class="${(t.dias || []).includes(n) ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -482,6 +488,7 @@ function renderForm(t) {
       if (key === 'type' && isNew) { // los libros suelen ir por páginas
         t.unit = BOOK_TYPES.includes(t.type) ? 'pag' : 'cap';
         $('#unitSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === t.unit));
+        if (BOOK_TYPES.includes(t.type) && t.emision) $('#emiSeg [data-v="0"]').click();
       }
     };
   };
@@ -496,7 +503,14 @@ function renderForm(t) {
   };
   // El "voy en" no puede pasar del total.
   const curIn = $('#f [name=current]'), totIn = $('#f [name=total]');
-  totIn.oninput = () => { const n = numOr(totIn.value); if (n > 0) curIn.max = n; else curIn.removeAttribute('max'); };
+  totIn.oninput = () => { const n = numOr(totIn.value); if (n > 0 && !t.emision) curIn.max = n; else curIn.removeAttribute('max'); };
+  // En emisión: todavía salen capítulos, así que no hay total ni límite.
+  $('#emiSeg').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    t.emision = b.dataset.v === '1';
+    $('#emiSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    $('#totField').hidden = t.emision; totIn.oninput();
+  };
   // Géneros: opciones para tocar, más los que ya usas y los que agregues.
   t.genres = [...(t.genres || [])];
   const drawGenres = () => {
@@ -546,7 +560,7 @@ function renderForm(t) {
     t.name = fd.get('name').trim();
     if (!t.name) return;
     t.author = fd.get('author').trim();
-    t.total = fd.get('total') ? numOr(fd.get('total')) : '';
+    t.total = !t.emision && fd.get('total') ? numOr(fd.get('total')) : '';
     let cur = numOr(fd.get('current'));
     if (t.total && cur > t.total) { cur = t.total; toast(`Solo tiene ${t.total} ${unit(t).many}`); }
     if (t.total && p.status === 'terminado') cur = t.total;
@@ -587,7 +601,7 @@ function renderDetail(t, tab) {
       ${coverHtml(t)}
       <div style="flex:1;min-width:0">
         <h2>${esc(t.name)}</h2>
-        <div class="sub">${t.author ? esc(t.author) + ' · ' : ''}${icon(ty.icon)} ${ty.label}</div>
+        <div class="sub">${t.author ? esc(t.author) + ' · ' : ''}${icon(ty.icon)} ${ty.label}${t.emision ? ` · ${icon('radio')} En emisión` : ''}</div>
         <span class="pill">${icon(st.icon)} ${st.label}</span>${t.reader ? `<span class="pill">${icon('user')} ${esc(t.reader)}</span>` : ''}
         ${hasSchedule(t) ? `<div class="upd-line">${icon('calendar-days')} ${[scheduleText(t), nextUpdate(t) ? 'próximo capítulo ' + whenText(nextUpdate(t)) : ''].filter(Boolean).join(' · ')}</div>` : ''}
         <div class="mt">${hearts(p.rating || avg)}</div>
