@@ -164,6 +164,7 @@ function setHeader(title, back) {
   $('#pageTitle').innerHTML = title;
   $('#backBtn').hidden = !back;
   $('#topbar').hidden = !back;
+  document.body.classList.toggle('no-topbar', !back);
 }
 
 function render() {

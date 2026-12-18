@@ -284,3 +284,6 @@ form.glass-form { background: var(--glass); border: 1px solid var(--glass-line);
 .sync-pill .i { color: var(--pink); margin: 0; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Sin barra superior (inicio): dejar espacio para la hora y la batería del iPhone */
+body.no-topbar main { padding-top: calc(env(safe-area-inset-top) + 18px); }
