@@ -278,3 +278,9 @@ form.glass-form { background: var(--glass); border: 1px solid var(--glass-line);
 .sorters select { width: 100%; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 .btn .i { margin-right: 0; }
+
+/* ---------- cuenta compartida ---------- */
+.sync-pill { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; cursor: pointer; font: inherit; font-size: .8rem; font-weight: 700; color: var(--muted); }
+.sync-pill .i { color: var(--pink); margin: 0; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
