@@ -9,7 +9,7 @@ App publicada: https://dianaolayunca.github.io/manhwa-tracker/
 - **Agregar títulos** con portada elegida de la galería del celular. Tipos: manhwa, manga, manhua, webtoon, libro y novela ligera.
 - **Estado**: leyendo, pendiente, terminado, en pausa o abandonado.
 - **Me quedé en**: botones + y − para el capítulo (o página, en libros), y un +1 rápido desde la lista.
-- **Barra inferior**: Inicio, Seguir (lo que está en curso, con aviso de lo que lleva una semana o más esperando), agregar, Escenas (todas las capturas, por título) y Ajustes. Las estadísticas se abren desde el inicio.
+- **Barra inferior**: Inicio, Seguir (lo que está en curso, con aviso de lo que lleva una semana o más esperando), + (historia o escena nueva), Escenas (todas las capturas, por título) y Ajustes. Las estadísticas se abren desde el inicio.
 - **Calificación por capítulo** con corazones (1 a 5), emociones (😍😭🔥…) y una nota para detallar.
 - **Marcadores** de dónde te quedaste: capítulo, página o panel, nota y captura opcional.
 - **Personajes** con foto de la galería, rol, notas y favoritos.

@@ -217,7 +217,7 @@ function coverHtml(t, cls = 'cover') {
 function go(hash) { location.hash = hash; }
 window.addEventListener('hashchange', render);
 $('#backBtn').onclick = () => { closeSheet(); history.length > 1 ? history.back() : go(''); };
-$('#fab').onclick = () => go('#/nuevo');
+$('#fab').onclick = openNew;
 $('#menuBtn').onclick = openSettings;
 // Pantallas de la barra inferior: botón, dirección, ícono y nombre.
 const DOCK = [['dHome', '', 'house', 'Inicio'], ['dFollow', 'seguir', 'book-open', 'Seguir'], ['dScenes', 'escenas', 'images', 'Escenas']];
@@ -469,6 +469,19 @@ function renderScenes() {
     const el = e.target.closest('[data-q]'); if (!el) return;
     const t = titles.find(x => x.id === el.dataset.t); sceneViewer(t, t.citas.find(c => c.id === el.dataset.q), true);
   });
+}
+// Botón +: historia nueva o escena nueva. Sin historias todavía, va directo al formulario.
+function openNew() {
+  if (!titles.length) return go('#/nuevo');
+  const s = openSheet(`<h3>¿Qué quieres agregar?</h3><div class="list">
+    <button class="item pick-title" id="newTitle">${icon('book-open')}<span><b>Nueva historia</b><small class="muted">Manhwa, libro, serie o película</small></span></button>
+    <button class="item pick-title" id="newScene">${icon('image-plus')}<span><b>Nueva escena</b><small class="muted">Sube capturas de tu galería</small></span></button></div>`);
+  s.querySelector('#newTitle').onclick = () => { closeSheet(); page() === 'nuevo' ? render() : go('#/nuevo'); };
+  s.querySelector('#newScene').onclick = () => {
+    // Dentro de una historia, la escena es de esa historia.
+    const t = page() === 't' ? titles.find(x => x.id === location.hash.split('/')[2]) : titles.length === 1 ? titles[0] : null;
+    t ? sceneInput(t) : pickTitleForScene();
+  };
 }
 function pickTitleForScene() {
   const list = [...titles].sort((a, b) => pAt(b).localeCompare(pAt(a)));
@@ -1138,7 +1151,9 @@ async function addScenes(t, files) {
   }
   t.citas = [...(t.citas || []), ...add]; await save(t);
   toast(add.length > 1 ? `${add.length} escenas guardadas` : 'Escena guardada');
-  render();
+  // Al terminar se ve la escena: en su historia, o en la pantalla Escenas.
+  if (['t', 'escenas'].includes(page())) return render();
+  ui.scenesOf = ''; go('#/escenas');
 }
 function sceneInput(t) {
   const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', multiple: true });
