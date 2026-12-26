@@ -492,3 +492,4 @@ body { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 .f-tag.hot { background: var(--pink); color: var(--on-pink); }
 .pick-title { width: 100%; align-items: center; text-align: left; color: var(--text); }
 .pick-title .i { width: 20px; height: 20px; color: var(--pink); }
+.pick-title small { display: block; margin-top: 2px; font-size: .82rem; }
