@@ -219,21 +219,36 @@ window.addEventListener('hashchange', render);
 $('#backBtn').onclick = () => { closeSheet(); history.length > 1 ? history.back() : go(''); };
 $('#fab').onclick = () => go('#/nuevo');
 $('#menuBtn').onclick = openSettings;
-$('#dHome').onclick = () => { closeSheet(); location.hash ? go('') : window.scrollTo({ top: 0, behavior: 'smooth' }); };
-$('#dSearch').onclick = () => { closeSheet(); go('#/estadisticas'); };
-$('#dTheme').onclick = () => {
+// Pantallas de la barra inferior: botón, dirección, ícono y nombre.
+const DOCK = [['dHome', '', 'house', 'Inicio'], ['dFollow', 'seguir', 'book-open', 'Seguir'], ['dScenes', 'escenas', 'images', 'Escenas']];
+const page = () => location.hash.replace(/^#\/?/, '').split('/')[0];
+DOCK.forEach(([id, where]) => {
+  $('#' + id).onclick = () => {
+    closeSheet();
+    page() === where ? window.scrollTo({ top: 0, behavior: 'smooth' }) : go(where && '#/' + where);
+  };
+});
+function drawDock() {
+  DOCK.forEach(([id, where]) => {
+    const on = page() === where;
+    $('#' + id).classList.toggle('on', on);
+    on ? $('#' + id).setAttribute('aria-current', 'page') : $('#' + id).removeAttribute('aria-current');
+  });
+}
+function toggleTheme() {
   const now = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   localStorage.setItem('theme', now); applyTheme(); toast(now === 'dark' ? 'Modo oscuro' : 'Modo claro');
-};
+}
 window.addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', window.scrollY > 10), { passive: true });
 
 // ---------- tema y decoración ----------
+const themeIcon = () => icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon');
 function applyTheme() {
   const pref = localStorage.getItem('theme') || 'auto';
   const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelector('meta[name=theme-color]').content = dark ? '#000000' : '#ffffff';
-  $('#dTheme').innerHTML = icon(dark ? 'sun' : 'moon');
+  const b = $('#heroTheme'); if (b) b.innerHTML = themeIcon();
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 const decor = () => localStorage.getItem('decor') || 'mascota';
@@ -253,15 +268,16 @@ function heroHtml() {
   const reading = titles.filter(t => prog(t).status === 'leyendo').length;
   const hello = titles.length ? `${reading ? `Tienes ${reading} ${reading === 1 ? 'historia' : 'historias'} en curso` : 'Elige qué leer o ver'}` : '¡Bienvenida!';
   const ids = collageIds().slice(0, 6);
+  const tools = `<div class="hero-tools"><button class="pill" id="heroStats">${icon('chart-column')} Estadísticas</button><button class="pill round" id="heroTheme" aria-label="Cambiar tema">${themeIcon()}</button></div>`;
   const wave = '<svg class="wave-line" viewBox="0 0 300 22" preserveAspectRatio="none"><path d="M0 11 Q 18.75 0 37.5 11 T 75 11 T 112.5 11 T 150 11 T 187.5 11 T 225 11 T 262.5 11 T 300 11" fill="none" stroke-width="2"/></svg>';
   if (decor() === 'collage' && ids.length) {
-    return `<section class="home-hero">
+    return `<section class="home-hero">${tools}
       <h2 class="big-title">Mis Historias</h2><p class="hello">${hello}</p>${Sync.configured ? `<button class="sync-pill pill" id="syncPill">${syncPillHtml()}</button>` : ''}
       <div class="collage n${ids.length}">${ids.map(id => `<img class="ph" data-img="${id}" data-ph="ph cover-ph" data-icon="image" alt="">`).join('')}
         <div class="mini-mascot">${mascot('saluda', 64)}</div></div>${wave}</section>`;
   }
   const g = GREETINGS[new Date().getDate() % GREETINGS.length];
-  return `<section class="home-hero">
+  return `<section class="home-hero">${tools}
     <h2 class="big-title">Mis Historias</h2><p class="hello">${hello}</p>${Sync.configured ? `<button class="sync-pill pill" id="syncPill">${syncPillHtml()}</button>` : ''}
     <div class="mascot-row"><div class="bubble">${titles.length ? g : '¡Hola! Somos tus perritos lectores. Agrega tu primer título con el botón +'}</div>${mascot(titles.length ? 'saluda' : 'feliz', 120)}</div>${wave}</section>`;
 }
@@ -283,9 +299,12 @@ function setHeader(title, back) {
 
 function render() {
   closeSheet();
+  drawDock();
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   window.scrollTo(0, 0);
   if (parts[0] === 'cuenta') return renderAccount();
+  if (parts[0] === 'seguir') return renderFollow();
+  if (parts[0] === 'escenas') return renderScenes();
   if (parts[0] === 'estadisticas') return renderStats();
   if (parts[0] === 'resumen') return renderWrap();
   if (parts[0] === 'nuevo') return renderForm(null);
@@ -302,13 +321,10 @@ const SORTS = [['mine', 'Mi orden'], ['recent', 'Recientes'], ['rating', 'Mejor 
 const daysSince = iso => iso ? Math.floor((Date.now() - new Date(iso)) / 86400000) : 0;
 
 function remindersHtml() {
-  const reading = titles.filter(t => prog(t).status === 'leyendo' && !atEnd(t)).sort((a, b) => pAt(b).localeCompare(pAt(a)));
-  const waiting = titles.filter(t => ['leyendo', 'pausado'].includes(prog(t).status) && daysSince(pAt(t)) >= 7)
-    .sort((a, b) => pAt(a).localeCompare(pAt(b))).slice(0, 3);
   const recos = titles.flatMap(t => (t.recos || []).filter(r => r.to === me() && !r.done).map(r => ({ t, r })));
   const now = new Date();
   const fresh = titles.filter(t => updatesOn(t, now) && ['leyendo', 'pausado', 'terminado'].includes(prog(t).status));
-  if (!reading.length && !waiting.length && !fresh.length && !recos.length) return '';
+  if (!fresh.length && !recos.length) return '';
   return `<section class="reminders">
     ${recos.length ? `<div class="section-title"><h3>${icon('gift')} Te recomendaron</h3></div>
       <div class="list">${recos.map(({ t, r }) => `<div class="item reco" data-id="${t.id}">
@@ -319,17 +335,6 @@ function remindersHtml() {
       <div class="list fresh">${fresh.map(t => `<div class="item" data-id="${t.id}">
         <div class="ch">${icon('bell-ring')}</div>
         <div class="body"><b>${esc(t.name)}</b><div class="note">${unit(t).one} nuevo hoy · vas en ${unit(t).short.toLowerCase()} ${prog(t).current || 0}</div></div>
-        <span class="go">${icon('chevron-right')}</span></div>`).join('')}</div>` : ''}
-    ${reading.length ? `<div class="section-title ${fresh.length || recos.length ? 'mt' : ''}"><h3>${icon('book-open')} Sigue donde ibas</h3></div>
-      <div class="continue-row">${reading.slice(0, 8).map(t => `<article class="cont" data-id="${t.id}">
-        ${t.coverId ? `<img class="cont-cover" data-img="${t.coverId}" data-ph="cont-cover cover-ph" data-icon="${typeOf(t.type).icon}" alt="">` : `<div class="cont-cover cover-ph">${icon(typeOf(t.type).icon)}</div>`}
-        <div class="cont-body"><div class="cont-title">${esc(t.name)}</div>
-          <div class="muted cont-next">${isMovie(t) ? 'Por ver' : `Toca el ${unit(t).one.toLowerCase()} ${(prog(t).current || 0) + 1}`}</div>
-          <button class="plus1" data-plus="${t.id}">${isMovie(t) ? `${icon('eye')} Ya la vi` : `${icon('plus')} 1 ${unit(t).short.toLowerCase()}`}</button></div></article>`).join('')}</div>` : ''}
-    ${waiting.length ? `<div class="section-title mt"><h3>${icon('clock')} Te están esperando</h3></div>
-      <div class="list">${waiting.map(t => `<div class="item wait" data-id="${t.id}">
-        <div class="ch">${icon(prog(t).status === 'pausado' ? 'circle-pause' : 'clock')}</div>
-        <div class="body"><b>${esc(t.name)}</b><div class="note">${prog(t).status === 'pausado' ? 'En pausa' : isWatch(t) ? 'Sin ver' : 'Sin leer'} hace ${daysSince(pAt(t))} días${isMovie(t) ? '' : ` · ibas en ${unit(t).short.toLowerCase()} ${prog(t).current || 0}`}</div></div>
         <span class="go">${icon('chevron-right')}</span></div>`).join('')}</div>` : ''}
   </section>`;
 }
@@ -351,7 +356,6 @@ function renderLibrary() {
   $('#dock').hidden = false;
   app.innerHTML = `${heroHtml()}
     ${remindersHtml()}
-    ${homeScenesHtml()}
     <div class="section-title mt"><h3>${icon('library-big')} Mi biblioteca</h3></div>
     <div class="sec-row" id="secRow">${SECTIONS.map(x => `<button class="sec ${ui.sec === x.id ? 'on' : ''}" data-s="${x.id}">${icon(x.icon)}<span>${x.label}</span></button>`).join('')}</div>
     <div class="search-row">
@@ -385,8 +389,6 @@ function renderLibrary() {
   if (rem) {
     hydrateImages(rem);
     rem.onclick = async e => {
-      const plus = e.target.closest('[data-plus]');
-      if (plus) { e.stopPropagation(); return plusOne(plus.dataset.plus); }
       const x = e.target.closest('[data-reco]');
       if (x) { // ya la vi: se quita del inicio
         const [tid, rid] = x.dataset.reco.split(':'); const t = titles.find(y => y.id === tid);
@@ -396,21 +398,82 @@ function renderLibrary() {
       const it = e.target.closest('[data-id]'); if (it) go('#/t/' + it.dataset.id);
     };
   }
-  const hs = app.querySelector('.home-scenes');
-  if (hs) {
-    hydrateImages(hs);
-    hs.onclick = e => { const el = e.target.closest('[data-q]'); if (!el) return; const t = titles.find(x => x.id === el.dataset.t); sceneViewer(t, t.citas.find(c => c.id === el.dataset.q), true); };
-  }
+  app.querySelector('.home-hero').onclick = e => {
+    if (e.target.closest('#heroStats')) return go('#/estadisticas');
+    if (e.target.closest('#heroTheme')) toggleTheme();
+  };
   app.querySelector('#syncPill')?.addEventListener('click', () => Sync.user ? Sync.now() : go('#/cuenta'));
   drawResults();
 }
 
-// Últimas escenas de todos los títulos, bien a la vista en el inicio.
-function homeScenesHtml() {
-  const sc = titles.flatMap(t => (t.citas || []).filter(q => q.imageId).map(q => ({ t, q }))).sort((a, b) => (b.q.d || '').localeCompare(a.q.d || '')).slice(0, 12);
-  if (!sc.length) return '';
-  return `<section class="home-scenes"><div class="section-title mt"><h3>${icon('images')} Escenas guardadas</h3></div>
-    <div class="scene-strip">${sc.map(({ t, q }) => sceneTile(t, q, true)).join('')}</div></section>`;
+// ---------- seguir: lo que está en curso y lo que quedó esperando, en una sola lista ----------
+let followOrder = [];
+function followList() {
+  return titles.filter(t => !atEnd(t) && (prog(t).status === 'leyendo' || (prog(t).status === 'pausado' && daysSince(pAt(t)) >= 7)))
+    .sort((a, b) => pAt(b).localeCompare(pAt(a)));
+}
+// keepOrder: al sumar un capítulo la tarjeta se queda en su sitio en vez de saltar arriba.
+function renderFollow(keepOrder = false) {
+  setHeader('', false);
+  $('#dock').hidden = false;
+  let list = followList();
+  if (keepOrder) { const pos = t => { const i = followOrder.indexOf(t.id); return i < 0 ? 1e9 : i; }; list.sort((a, b) => pos(a) - pos(b)); }
+  followOrder = list.map(t => t.id);
+  const now = new Date();
+  const tag = t => {
+    const days = daysSince(pAt(t)), paused = prog(t).status === 'pausado';
+    if (updatesOn(t, now)) return `<span class="f-tag hot">${icon('bell-ring')} ${unit(t).one} nuevo hoy</span>`;
+    if (days >= 7) return `<span class="f-tag">${icon(paused ? 'circle-pause' : 'clock')} ${paused ? 'En pausa' : 'Te espera'} hace ${days} días</span>`;
+    return '';
+  };
+  app.innerHTML = `<div class="page-head"><h2>Sigue donde ibas</h2>
+      ${list.length ? `<p class="muted">${list.length} ${list.length === 1 ? 'historia' : 'historias'} por continuar</p>` : ''}</div>
+    ${list.length ? `<div class="follow-list">${list.map(t => `<article class="cont" data-id="${t.id}">
+      ${t.coverId ? `<img class="cont-cover" data-img="${t.coverId}" data-ph="cont-cover cover-ph" data-icon="${typeOf(t.type).icon}" alt="">` : `<div class="cont-cover cover-ph">${icon(typeOf(t.type).icon)}</div>`}
+      <div class="cont-body"><div class="cont-title">${esc(t.name)}</div>
+        <div class="muted cont-next">${isMovie(t) ? 'Por ver' : `Toca ${t.unit === 'pag' ? 'la' : 'el'} ${unit(t).one.toLowerCase()} ${(prog(t).current || 0) + 1}`}</div>${tag(t)}</div>
+      <button class="plus1" data-plus="${t.id}">${isMovie(t) ? `${icon('eye')} Ya la vi` : `${icon('plus')} 1 ${unit(t).short.toLowerCase()}`}</button></article>`).join('')}</div>`
+    : `<div class="empty">${mascot('lee', 100)}<p>No tienes nada en curso. Cuando empieces una historia, aquí verás en qué parte te quedaste.</p></div>`}`;
+  hydrateImages(app);
+  app.querySelector('.follow-list')?.addEventListener('click', e => {
+    const plus = e.target.closest('[data-plus]'); if (plus) return plusOne(plus.dataset.plus);
+    const it = e.target.closest('[data-id]'); if (it) go('#/t/' + it.dataset.id);
+  });
+}
+
+// ---------- escenas de todos los títulos ----------
+function renderScenes() {
+  setHeader('', false);
+  $('#dock').hidden = false;
+  const all = titles.flatMap(t => (t.citas || []).filter(q => q.imageId).map(q => ({ t, q }))).sort((a, b) => (b.q.d || '').localeCompare(a.q.d || ''));
+  const owners = [...new Set(all.map(x => x.t))];
+  if (!owners.some(t => t.id === ui.scenesOf)) ui.scenesOf = '';
+  const list = all.filter(x => !ui.scenesOf || x.t.id === ui.scenesOf);
+  app.innerHTML = `<div class="page-head row-head"><div><h2>Escenas guardadas</h2>
+      ${all.length ? `<p class="muted">${list.length} ${list.length === 1 ? 'escena' : 'escenas'}</p>` : ''}</div>
+      ${titles.length ? `<button class="btn primary small" id="upScene">${icon('image-plus')} Subir</button>` : ''}</div>
+    ${owners.length > 1 ? `<div class="chips" id="sceneChips"><button class="chip ${ui.scenesOf ? '' : 'on'}" data-o="">Todas</button>${owners.map(t => `<button class="chip ${ui.scenesOf === t.id ? 'on' : ''}" data-o="${t.id}">${esc(t.name)}</button>`).join('')}</div>` : ''}
+    ${all.length ? `<div class="scene-grid mt">${list.map(({ t, q }) => sceneTile(t, q, true)).join('')}</div>`
+    : `<div class="empty">${mascot('lee', 100)}<p>${titles.length ? 'Sube capturas de tus escenas favoritas y las verás todas juntas aquí.' : 'Agrega primero un título con el botón <b>+</b> y luego sube aquí tus escenas favoritas.'}</p></div>`}`;
+  hydrateImages(app);
+  $('#upScene')?.addEventListener('click', () => {
+    const t = titles.find(x => x.id === ui.scenesOf) || (titles.length === 1 ? titles[0] : null);
+    t ? sceneInput(t) : pickTitleForScene();
+  });
+  const chips = $('#sceneChips');
+  if (chips) {
+    const on = chips.querySelector('.on'); chips.scrollLeft = on.offsetLeft - (chips.clientWidth - on.offsetWidth) / 2;
+    chips.onclick = e => { const b = e.target.closest('[data-o]'); if (!b) return; ui.scenesOf = b.dataset.o; renderScenes(); };
+  }
+  app.querySelector('.scene-grid')?.addEventListener('click', e => {
+    const el = e.target.closest('[data-q]'); if (!el) return;
+    const t = titles.find(x => x.id === el.dataset.t); sceneViewer(t, t.citas.find(c => c.id === el.dataset.q), true);
+  });
+}
+function pickTitleForScene() {
+  const list = [...titles].sort((a, b) => pAt(b).localeCompare(pAt(a)));
+  const s = openSheet(`<h3>¿De qué historia es?</h3><div class="list">${list.map(t => `<button class="item pick-title" data-id="${t.id}">${icon(typeOf(t.type).icon)}<b>${esc(t.name)}</b></button>`).join('')}</div>`);
+  s.querySelector('.list').onclick = e => { const b = e.target.closest('[data-id]'); if (b) sceneInput(titles.find(t => t.id === b.dataset.id)); };
 }
 async function plusOne(id) {
   const t = titles.find(x => x.id === id);
@@ -419,7 +482,7 @@ async function plusOne(id) {
   if (isMovie(t)) setProg(t, { status: 'terminado' });
   await save(t);
   toast(isMovie(t) ? 'Marcada como vista' : r === 'fin' ? '¡Terminado!' : `${unit(t).one} ${prog(t).current}`);
-  const y = window.scrollY; renderLibrary(); window.scrollTo(0, y);
+  const y = window.scrollY; page() === 'seguir' ? renderFollow(true) : renderLibrary(); window.scrollTo(0, y);
 }
 
 function openFilters() {
@@ -1758,8 +1821,8 @@ async function importBackup(file) {
 // ---------- inicio ----------
 (async () => {
   $('#backBtn').innerHTML = icon('chevron-left');
-  $('#dHome').innerHTML = icon('house'); $('#dSearch').innerHTML = icon('chart-column'); $('#dSearch').setAttribute('aria-label', 'Estadísticas');
-  $('#fab').innerHTML = icon('plus'); $('#menuBtn').innerHTML = icon('settings');
+  DOCK.forEach(([id, , ic, label]) => { $('#' + id).innerHTML = `${icon(ic)}<span>${label}</span>`; });
+  $('#fab').innerHTML = icon('plus'); $('#menuBtn').innerHTML = `${icon('settings')}<span>Ajustes</span>`;
   applyTheme(); applyBackground();
   await reloadTitles();
   Sync.onStatus(drawSyncPill);
